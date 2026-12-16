@@ -22,3 +22,4 @@ dist-server/
 test-*.mjs
 inspect-*.mjs
 toggle-fullscreen.ps1
+*.lnk

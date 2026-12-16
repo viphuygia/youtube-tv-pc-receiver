@@ -596,7 +596,7 @@ async function handleTvOverlayMessage(msg: any) {
   }
 
   if (msg.type === 'apply_update') {
-    await performSafeUpdate();
+    await performSafeUpdate({ forceStash: Boolean(msg.forceStash) });
     return;
   }
 
@@ -2566,6 +2566,27 @@ function broadcastUpdateState() {
   });
 }
 
+const IGNORED_AUTO_LOCKFILES = new Set(['package-lock.json', 'bun.lock']);
+
+async function getTrackedDirtyInfo(): Promise<{ realDirtyFiles: string[]; lockfilesDirty: string[] }> {
+  const statusRes = await runExecAsync('git status --porcelain --untracked-files=no');
+  const lines = statusRes.ok
+    ? statusRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    : [];
+  const realDirtyFiles: string[] = [];
+  const lockfilesDirty: string[] = [];
+  for (const line of lines) {
+    // porcelain format: "M  path" or "MM path"
+    const filePath = line.replace(/^[A-Z? ]{2}\s+/, '').replace(/^"|"$/g, '').trim();
+    if (IGNORED_AUTO_LOCKFILES.has(filePath)) {
+      lockfilesDirty.push(filePath);
+    } else {
+      realDirtyFiles.push(line);
+    }
+  }
+  return { realDirtyFiles, lockfilesDirty };
+}
+
 async function checkForUpdates() {
   if (updateState.checking || updateState.updating) {
     return { ...updateState };
@@ -2579,12 +2600,9 @@ async function checkForUpdates() {
   try {
     const hasGit = fs.existsSync(path.join(__dirname, '.git'));
     if (hasGit) {
-      const statusRes = await runExecAsync('git status --porcelain');
-      const dirtyLines = statusRes.ok
-        ? statusRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-        : [];
-      updateState.isDirty = dirtyLines.length > 0;
-      updateState.dirtyFiles = dirtyLines;
+      const { realDirtyFiles } = await getTrackedDirtyInfo();
+      updateState.isDirty = realDirtyFiles.length > 0;
+      updateState.dirtyFiles = realDirtyFiles;
 
       const curRes = await runExecAsync('git rev-parse --short HEAD');
       if (curRes.ok) {
@@ -2808,7 +2826,7 @@ async function performZipUpdate(): Promise<{ success: boolean; error?: string; u
   }
 }
 
-async function performSafeUpdate(): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
+async function performSafeUpdate(options?: { forceStash?: boolean }): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
   if (updateState.updating) {
     return { success: false, error: 'Đang trong quá trình cập nhật.' };
   }
@@ -2817,33 +2835,48 @@ async function performSafeUpdate(): Promise<{ success: boolean; code?: string; e
     return await performZipUpdate();
   }
 
-  // Safe Mode: kiểm tra thay đổi cục bộ trước khi kéo code
-  const statusRes = await runExecAsync('git status --porcelain');
-  const dirtyLines = statusRes.ok
-    ? statusRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-    : [];
-  if (dirtyLines.length > 0) {
+  // Kiểm tra file tracked bị sửa (bỏ qua file untracked như .lnk và tự xử lý lockfile từ npm install)
+  const { realDirtyFiles, lockfilesDirty } = await getTrackedDirtyInfo();
+  if (realDirtyFiles.length > 0 && !options?.forceStash) {
     updateState.isDirty = true;
-    updateState.dirtyFiles = dirtyLines;
-    updateState.error = 'Phát hiện thay đổi cục bộ chưa commit. Chế độ An toàn đã dừng cập nhật để tránh ghi đè code của bạn.';
-    updateState.statusMessage = 'Đã dừng cập nhật (Chế độ An toàn).';
+    updateState.dirtyFiles = realDirtyFiles;
+    updateState.error = 'Phát hiện thay đổi cục bộ chưa commit. Bạn có thể bấm "Cất thay đổi & Cập nhật" để sao lưu an toàn vào git stash rồi cập nhật.';
+    updateState.statusMessage = 'Có thay đổi cục bộ — chờ xác nhận cất vào git stash.';
     broadcastUpdateState();
     return {
       success: false,
       code: 'DIRTY_WORKTREE',
       error: updateState.error,
-      dirtyFiles: dirtyLines
+      dirtyFiles: realDirtyFiles
     };
   }
 
-  updateState.isDirty = false;
-  updateState.dirtyFiles = [];
   updateState.updating = true;
   updateState.error = '';
-  updateState.statusMessage = 'Đang tải mã nguồn mới từ GitHub (git pull)...';
   broadcastUpdateState();
 
   try {
+    if (lockfilesDirty.length > 0) {
+      await runExecAsync(`git checkout -- ${lockfilesDirty.join(' ')}`);
+    }
+
+    if (realDirtyFiles.length > 0 && options?.forceStash) {
+      updateState.statusMessage = 'Đang sao lưu thay đổi cục bộ vào git stash...';
+      broadcastUpdateState();
+      const stashRes = await runExecAsync('git stash push -m "auto-backup-before-update"');
+      if (!stashRes.ok) {
+        updateState.error = `Không thể sao lưu thay đổi cục bộ (git stash): ${stashRes.stderr.trim() || stashRes.error || 'Lỗi không xác định'}`;
+        updateState.statusMessage = 'Cập nhật thất bại.';
+        updateState.updating = false;
+        broadcastUpdateState();
+        return { success: false, error: updateState.error };
+      }
+    }
+
+    updateState.isDirty = false;
+    updateState.dirtyFiles = [];
+    updateState.statusMessage = 'Đang tải mã nguồn mới từ GitHub (git pull)...';
+    broadcastUpdateState();
     const oldHead = (await runExecAsync('git rev-parse HEAD')).stdout.trim();
     const pullRes = await runExecAsync(`git pull --ff-only ${UPDATE_REMOTE} ${UPDATE_BRANCH}`, 25000);
     if (!pullRes.ok) {
@@ -2921,7 +2954,8 @@ app.post('/api/update/check', requireLocalhost, async (req, res) => {
 });
 
 app.post('/api/update/apply', requireLocalhost, async (req, res) => {
-  const result = await performSafeUpdate();
+  const forceStash = Boolean(req.body?.forceStash);
+  const result = await performSafeUpdate({ forceStash });
   if (!result.success) {
     return res.status(result.code === 'DIRTY_WORKTREE' ? 409 : 500).json(result);
   }

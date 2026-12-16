@@ -749,8 +749,8 @@
 
       if (u.isDirty) {
         const warn = el('div', 'warn-box');
-        warn.appendChild(el('div', 'warn-title', '🛡️ Chế độ An toàn: Phát hiện thay đổi cục bộ'));
-        warn.appendChild(el('div', 'warn-text', 'Chế độ An toàn từ chối tự cập nhật để không ghi đè file đang sửa trên máy. Hãy commit hoặc khôi phục các file sau trước khi cập nhật:'));
+        warn.appendChild(el('div', 'warn-title', '⚠️ Phát hiện thay đổi cục bộ chưa commit'));
+        warn.appendChild(el('div', 'warn-text', 'Khi bấm cập nhật, ứng dụng sẽ sao lưu an toàn các file sau vào git stash trước khi tải bản mới (không làm mất code của bạn):'));
         const list = el('ul', 'changelog-list');
         const files = Array.isArray(u.dirtyFiles) ? u.dirtyFiles.slice(0, 5) : [];
         for (const f of files) {
@@ -786,11 +786,14 @@
         bridgeSend({ type: 'check_update' });
       });
 
-      const applyBtn = el('button', 'btn-primary', u.updating ? 'Đang cập nhật...' : 'Cập nhật & Khởi động lại');
+      const applyLabel = u.updating
+        ? 'Đang cập nhật...'
+        : (u.isDirty ? 'Cất thay đổi & Cập nhật' : 'Cập nhật & Khởi động lại');
+      const applyBtn = el('button', 'btn-primary', applyLabel);
       applyBtn.type = 'button';
-      applyBtn.disabled = Boolean(u.checking || u.updating || u.isDirty || !u.hasUpdate || !u.canAutoUpdate);
+      applyBtn.disabled = Boolean(u.checking || u.updating || !u.hasUpdate || !u.canAutoUpdate);
       applyBtn.addEventListener('click', () => {
-        bridgeSend({ type: 'apply_update' });
+        bridgeSend({ type: 'apply_update', forceStash: Boolean(u.isDirty) });
       });
 
       footer.appendChild(closeBtn2);
