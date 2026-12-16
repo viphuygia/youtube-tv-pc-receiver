@@ -151,9 +151,8 @@
             }
             if (input instanceof Request && input.url && input.url.includes('/api/lounge/')) {
               const nextUrl = rewriteLoungeUrl(input.url);
-              const nextInit = init && init.body ? { ...init, body: rewriteLoungeBody(init.body) } : init;
-              if (nextUrl !== input.url || nextInit !== init) {
-                return origFetch(nextUrl, nextInit);
+              if (nextUrl !== input.url && input.method === 'GET' && !init) {
+                return origFetch(new Request(nextUrl, input));
               }
             }
           } catch {}
@@ -726,7 +725,7 @@
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
       ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 Cập Nhật Từ GitHub (Chế Độ An Toàn)'));
-      ui.modalCard.appendChild(el('p', 'modal-desc', 'Kiểm tra và tải phiên bản mới nhất từ nhánh main của public repo trên GitHub. Sẽ tự dừng nếu máy có thay đổi cục bộ chưa commit.'));
+      ui.modalCard.appendChild(el('p', 'modal-desc', 'Tự động cập nhật từ nhánh main trên GitHub (hỗ trợ cả bản git clone lẫn tải ZIP). Bản git clone sẽ dừng nếu có thay đổi cục bộ chưa commit.'));
 
       const grid = el('div', 'commit-grid');
       const boxCur = el('div', 'commit-box');

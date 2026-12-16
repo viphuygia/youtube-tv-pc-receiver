@@ -6,7 +6,10 @@ import fs from 'fs';
 import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import os from 'os';
+import { randomUUID } from 'crypto';
 import QRCode from 'qrcode';
+// @ts-ignore
+import dial from '@patrickkfkan/peer-dial';
 import YouTubeCastReceiver, { Player, Constants } from 'yt-cast-receiver';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -566,6 +569,10 @@ async function handleTvOverlayMessage(msg: any) {
       const boot = buildBootstrapOverlayScript();
       if (boot) {
         registerCdpNewDocumentScript(boot);
+      }
+      if (!LEGACY_LOUNGE_ENABLED) {
+        await stopHybridDialServer();
+        await startHybridDialServer();
       }
       await pushCdpStateSync();
       setTimeout(() => {
@@ -2014,10 +2021,148 @@ pairingService.on('error', (err: any) => {
   }, 5000);
 });
 
-// Start YouTube Cast receiver services (Legacy mode only if explicitly enabled)
+// ==========================================
+// HYBRID DIAL/SSDP SERVER (Wi-Fi Auto-Discovery cho Official YouTube TV)
+// Giúp app YouTube trên iPhone/Android tự quét thấy PC trên mạng LAN
+// ==========================================
+const DIAL_PORT = Number(process.env.DIAL_PORT) || 3000;
+let dialHttpServer: http.Server | null = null;
+let dialInstance: any = null;
+let isDialRunning = false;
+
+function attachDialSsdpHandlers(dialSrv: any, deviceLabel: string, bindIp: string) {
+  const peer = dialSrv?.ssdpPeer;
+  if (!peer || typeof peer.on !== 'function') return;
+
+  let retriesLeft = 25;
+  peer.on('error', (err: any) => {
+    if (err?.code === 'EACCES' && retriesLeft > 0) {
+      retriesLeft--;
+      try { peer.close(); } catch {}
+      setTimeout(() => {
+        if (!dialInstance || dialInstance !== dialSrv) return;
+        try {
+          peer.start();
+        } catch {}
+      }, 30);
+      return;
+    }
+    console.warn(`[Hybrid DIAL SSDP] Cảnh báo socket (${bindIp}): ${err?.message || err}`);
+  });
+
+  peer.on('ready', () => {
+    isDialRunning = true;
+    console.log(`[Hybrid DIAL] Đang phát sóng Wi-Fi "${deviceLabel}" trên ${bindIp}:${DIAL_PORT}/ytcr`);
+  });
+}
+
+async function startHybridDialServer() {
+  if (isDialRunning) return;
+  try {
+    let appPid = await persistentStore.get('app.pid');
+    if (typeof appPid !== 'string' || !appPid.trim()) {
+      appPid = randomUUID();
+      await persistentStore.set('app.pid', appPid);
+    }
+
+    const dialApp = express();
+    const bindIp = getLocalIpAddress();
+    const deviceLabel = getEffectiveDeviceName();
+
+    dialInstance = new dial.Server({
+      expressApp: dialApp,
+      port: DIAL_PORT,
+      host: bindIp,
+      corsAllowOrigins: true,
+      prefix: '/ytcr',
+      friendlyName: deviceLabel,
+      manufacturer: 'YouTube TV PC',
+      modelName: 'Windows Receiver',
+      bindToAddresses: [bindIp],
+      delegate: {
+        getApp: (appName: string) => {
+          if (appName === 'YouTube') {
+            return {
+              name: 'YouTube',
+              state: 'running',
+              allowStop: false,
+              pid: appPid
+            } as any;
+          }
+          return undefined as any;
+        },
+        launchApp: (_appName: string, launchData: string, callback: (pid: string) => void) => {
+          console.log(`[Hybrid DIAL] Nhận lệnh kết nối Cast từ điện thoại: ${launchData || '(no launchData)'}`);
+          exitStandbyMode('DIAL Cast từ điện thoại').catch(() => {});
+          if (launchData && typeof launchData === 'string' && launchData.trim()) {
+            const cleanLaunch = launchData.trim().replace(/^\?/, '');
+            const targetUrl = `https://www.youtube.com/tv?${cleanLaunch}`;
+            if (cdpWs && cdpWs.readyState === WebSocket.OPEN) {
+              cdpSend('Page.navigate', { url: targetUrl });
+            }
+          }
+          callback(appPid);
+        },
+        stopApp: (_appName: string, _pid: string, callback?: (stopped: boolean) => void) => {
+          if (typeof callback === 'function') callback(false);
+        }
+      }
+    } as any);
+
+    attachDialSsdpHandlers(dialInstance, deviceLabel, bindIp);
+
+    await new Promise<void>((resolve) => {
+      const httpSrv = http.createServer(dialApp);
+      dialHttpServer = httpSrv;
+      httpSrv.on('error', (err: any) => {
+        console.warn(`[Hybrid DIAL] Không thể mở cổng DIAL ${DIAL_PORT}: ${err?.message || err}`);
+        dialHttpServer = null;
+        dialInstance = null;
+        isDialRunning = false;
+        resolve();
+      });
+      httpSrv.listen(DIAL_PORT, '0.0.0.0', () => {
+        try {
+          dialInstance.start();
+          isDialRunning = true;
+        } catch (err: any) {
+          console.warn(`[Hybrid DIAL] Lỗi khởi chạy SSDP:`, err?.message || err);
+        }
+        resolve();
+      });
+    });
+  } catch (err: any) {
+    console.warn('[Hybrid DIAL] Lỗi khởi tạo:', err?.message || err);
+    isDialRunning = false;
+  }
+}
+
+async function stopHybridDialServer() {
+  try {
+    if (dialInstance) {
+      dialInstance.stop();
+    }
+  } catch {}
+  dialInstance = null;
+  if (dialHttpServer) {
+    try {
+      dialHttpServer.close();
+    } catch {}
+    dialHttpServer = null;
+  }
+  isDialRunning = false;
+  await new Promise(r => setTimeout(r, 150));
+}
+
+// Start YouTube Cast receiver services
 async function initCastReceiver() {
+  const savedName = await persistentStore.get('tv.customDeviceName');
+  if (typeof savedName === 'string' && savedName.trim()) {
+    customDeviceName = savedName.trim();
+  }
   if (!LEGACY_LOUNGE_ENABLED) {
-    console.log('[Official TV Mode] Đang chạy chế độ YouTube TV Chính Chủ (https://www.youtube.com/tv) + CDP Bridge.');
+    console.log('[Official TV Mode] Đang chạy chế độ YouTube TV Chính Chủ (https://www.youtube.com/tv) + CDP Bridge + Hybrid DIAL.');
+    await startHybridDialServer();
     return;
   }
   try {
@@ -2107,6 +2252,8 @@ app.get('/api/status', (req, res) => {
   return res.json({
     mode: LEGACY_LOUNGE_ENABLED ? 'legacy-lounge' : 'official-tv',
     cdpConnected: Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN),
+    dialRunning: isDialRunning,
+    dialPort: DIAL_PORT,
     localIp: liveIp,
     port: PORT,
     deviceName: getEffectiveDeviceName(),
@@ -2286,6 +2433,7 @@ function requireLocalhost(req: express.Request, res: express.Response, next: exp
 function triggerCleanShutdown() {
   console.log('[System] Nhận lệnh Tắt ứng dụng...');
   broadcastControl({ action: 'quit' });
+  stopHybridDialServer().catch(() => {});
   setTimeout(() => {
     try {
       server.close();
@@ -2344,9 +2492,14 @@ app.post('/api/settings/automation', requireLocalhost, async (req, res) => {
     await persistentStore.set('automation.pauseOnHide', pauseOnHide);
   }
   if (typeof nextName === 'string') {
+    const prevEffective = getEffectiveDeviceName();
     const clean = nextName.trim();
     customDeviceName = clean === DEVICE_NAME ? '' : clean;
     await persistentStore.set('tv.customDeviceName', customDeviceName);
+    if (!LEGACY_LOUNGE_ENABLED && getEffectiveDeviceName() !== prevEffective) {
+      await stopHybridDialServer();
+      await startHybridDialServer();
+    }
   }
 
   await pushCdpStateSync();
@@ -2470,7 +2623,8 @@ async function checkForUpdates() {
         ? `Có ${updateState.commitsBehind} bản cập nhật mới trên GitHub!`
         : 'Bạn đang dùng phiên bản mới nhất.';
     } else {
-      updateState.canAutoUpdate = false;
+      const savedCommit = (await persistentStore.get('update.installedCommit')) || '';
+      updateState.currentCommit = typeof savedCommit === 'string' && savedCommit ? savedCommit : 'ZIP';
       updateState.isDirty = false;
       updateState.dirtyFiles = [];
       try {
@@ -2483,9 +2637,22 @@ async function checkForUpdates() {
           updateState.latestCommit = typeof data?.sha === 'string' ? data.sha.slice(0, 7) : '';
           const msg = typeof data?.commit?.message === 'string' ? data.commit.message.split(/\r?\n/)[0].trim() : '';
           updateState.changelog = msg ? [`${updateState.latestCommit} ${msg}`] : [];
+        } else {
+          updateState.error = `Không thể kiểm tra bản mới từ GitHub API (HTTP ${res.status}).`;
         }
-      } catch {}
-      updateState.statusMessage = 'Không tìm thấy thư mục .git — vui lòng cập nhật thủ công từ GitHub.';
+      } catch (err: any) {
+        updateState.error = `Lỗi kết nối GitHub API: ${err?.message || 'Timeout'}`;
+      }
+      updateState.canAutoUpdate = Boolean(updateState.latestCommit);
+      updateState.hasUpdate = Boolean(updateState.latestCommit && savedCommit !== updateState.latestCommit);
+      updateState.commitsBehind = updateState.hasUpdate ? 1 : 0;
+      if (updateState.error) {
+        updateState.statusMessage = 'Kiểm tra cập nhật thất bại.';
+      } else {
+        updateState.statusMessage = updateState.hasUpdate
+          ? 'Có bản cập nhật mới trên GitHub (chế độ tải ZIP)!'
+          : 'Bạn đang dùng phiên bản mới nhất.';
+      }
     }
   } finally {
     updateState.checking = false;
@@ -2496,15 +2663,158 @@ async function checkForUpdates() {
   return { ...updateState };
 }
 
+function readPackageDepsSignature(pkgPath: string): string {
+  try {
+    if (!fs.existsSync(pkgPath)) return '';
+    const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return JSON.stringify({
+      dependencies: parsed?.dependencies || {},
+      devDependencies: parsed?.devDependencies || {}
+    });
+  } catch {
+    return '';
+  }
+}
+
+function copyUpdatedTreeSafe(srcDir: string, destDir: string) {
+  const skipTopEntries = new Set([
+    '.yt-cast-store.json',
+    '.env',
+    '.env.local',
+    'node_modules',
+    '.git',
+    'dist-installer',
+    'build-staging',
+    '.node-persist'
+  ]);
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (skipTopEntries.has(entry.name)) continue;
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      try {
+        if (!fs.existsSync(destPath)) fs.mkdirSync(destPath, { recursive: true });
+        copyUpdatedTreeSafe(srcPath, destPath);
+      } catch {}
+    } else {
+      try {
+        fs.copyFileSync(srcPath, destPath);
+      } catch {}
+    }
+  }
+}
+
+async function performZipUpdate(): Promise<{ success: boolean; error?: string; updated?: boolean; restarted?: boolean }> {
+  const zipPath = path.join(os.tmpdir(), 'yt-tv-update.zip');
+  const extractDir = path.join(os.tmpdir(), 'yt-tv-update-extract');
+
+  updateState.isDirty = false;
+  updateState.dirtyFiles = [];
+  updateState.updating = true;
+  updateState.error = '';
+  updateState.statusMessage = 'Đang tải gói cập nhật ZIP từ GitHub...';
+  broadcastUpdateState();
+
+  try {
+    let targetCommit = updateState.latestCommit || '';
+    try {
+      const apiRes = await fetch(`https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/commits/${UPDATE_BRANCH}`, {
+        signal: AbortSignal.timeout(8000),
+        headers: { 'User-Agent': 'YouTube-TV-Receiver' }
+      });
+      if (apiRes.ok) {
+        const apiJson = (await apiRes.json()) as any;
+        if (typeof apiJson?.sha === 'string' && apiJson.sha) {
+          targetCommit = apiJson.sha.slice(0, 7);
+        }
+      }
+    } catch {}
+
+    const zipUrl = `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/archive/refs/heads/${UPDATE_BRANCH}.zip`;
+    const zipRes = await fetch(zipUrl, { signal: AbortSignal.timeout(45000) });
+    if (!zipRes.ok) {
+      throw new Error(`Không thể tải ZIP từ GitHub (HTTP ${zipRes.status})`);
+    }
+    const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+    fs.writeFileSync(zipPath, zipBuf);
+
+    if (fs.existsSync(extractDir)) {
+      fs.rmSync(extractDir, { recursive: true, force: true });
+    }
+    fs.mkdirSync(extractDir, { recursive: true });
+
+    updateState.statusMessage = 'Đang giải nén và áp dụng mã nguồn mới...';
+    broadcastUpdateState();
+
+    const extractCmd = `powershell -NoProfile -WindowStyle Hidden -Command "Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force"`;
+    const extractRes = await runExecAsync(extractCmd, 45000);
+    if (!extractRes.ok) {
+      throw new Error(`Lỗi giải nén gói ZIP: ${extractRes.stderr.trim() || extractRes.error || 'Unknown error'}`);
+    }
+
+    const subDirs = fs.readdirSync(extractDir, { withFileTypes: true }).filter(d => d.isDirectory());
+    const extractedRoot = subDirs.length > 0 ? path.join(extractDir, subDirs[0].name) : extractDir;
+
+    const oldDeps = readPackageDepsSignature(path.join(__dirname, 'package.json'));
+    copyUpdatedTreeSafe(extractedRoot, __dirname);
+    const newDeps = readPackageDepsSignature(path.join(__dirname, 'package.json'));
+
+    if (newDeps && newDeps !== oldDeps) {
+      updateState.statusMessage = 'Phát hiện thay đổi thư viện, đang chạy npm install...';
+      broadcastUpdateState();
+      await runExecAsync('npm install --no-audit --no-fund', 120000);
+    }
+
+    if (targetCommit) {
+      await persistentStore.set('update.installedCommit', targetCommit);
+      updateState.currentCommit = targetCommit;
+      updateState.latestCommit = targetCommit;
+    }
+
+    try { fs.rmSync(zipPath, { force: true }); } catch {}
+    try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+
+    updateState.hasUpdate = false;
+    updateState.commitsBehind = 0;
+    updateState.changelog = [];
+    updateState.updating = false;
+    updateState.statusMessage = 'Cập nhật ZIP thành công! Đang khởi động lại YouTube TV...';
+    broadcastUpdateState();
+
+    setTimeout(() => {
+      const launcherExe = path.join(__dirname, 'YouTubeTV.exe');
+      const startBat = path.join(__dirname, 'start.bat');
+      if (process.platform === 'win32') {
+        if (fs.existsSync(launcherExe)) {
+          const child = spawn(launcherExe, [], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true });
+          child.unref();
+        } else if (fs.existsSync(startBat)) {
+          const child = spawn('cmd.exe', ['/c', startBat], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true });
+          child.unref();
+        }
+      }
+    }, 1000);
+
+    return { success: true, updated: true, restarted: true };
+  } catch (err: any) {
+    try { fs.rmSync(zipPath, { force: true }); } catch {}
+    try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+    updateState.error = err?.message || 'Lỗi cập nhật ZIP không xác định';
+    updateState.statusMessage = 'Cập nhật thất bại.';
+    updateState.updating = false;
+    broadcastUpdateState();
+    return { success: false, error: updateState.error };
+  }
+}
+
 async function performSafeUpdate(): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
   if (updateState.updating) {
     return { success: false, error: 'Đang trong quá trình cập nhật.' };
   }
 
   if (!fs.existsSync(path.join(__dirname, '.git'))) {
-    updateState.error = 'Không tìm thấy thư mục .git để tự động cập nhật.';
-    broadcastUpdateState();
-    return { success: false, error: updateState.error };
+    return await performZipUpdate();
   }
 
   // Safe Mode: kiểm tra thay đổi cục bộ trước khi kéo code
