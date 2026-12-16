@@ -190,7 +190,7 @@ namespace YouTubeTVReceiver
             }
 
             string tvUserAgent = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager";
-            string chromeArgs = "--user-data-dir=\"" + tempProfile + "\" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=ProfilePicker --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 --user-agent=\"" + tvUserAgent + "\" --remote-debugging-port=9229 " + displayFlags + " --autoplay-policy=no-user-gesture-required --start-fullscreen --app=\"https://www.youtube.com/tv\"";
+            string chromeArgs = "--user-data-dir=\"" + tempProfile + "\" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=CalculateNativeWinOcclusion,ProfilePicker --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 --user-agent=\"" + tvUserAgent + "\" --remote-debugging-port=9229 " + displayFlags + " --autoplay-policy=no-user-gesture-required --start-fullscreen --app=\"https://www.youtube.com/tv\"";
 
             ProcessStartInfo psiBrowser = new ProcessStartInfo
             {

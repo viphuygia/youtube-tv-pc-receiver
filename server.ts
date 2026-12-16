@@ -78,6 +78,11 @@ const LEGACY_LOUNGE_ENABLED = process.env.ENABLE_LEGACY_LOUNGE === '1';
 
 const pcHostname = os.hostname() || 'Windows-PC';
 const DEVICE_NAME = `Youtube TV (${pcHostname})`;
+let customDeviceName = '';
+
+function getEffectiveDeviceName(): string {
+  return customDeviceName && customDeviceName.trim() ? customDeviceName.trim() : DEVICE_NAME;
+}
 
 // Trong chế độ Official YouTube TV, cửa sổ hiển thị sẵn youtube.com/tv; isStandby=true khi thu nhỏ/ẩn TV
 let isStandby = LEGACY_LOUNGE_ENABLED;
@@ -373,6 +378,8 @@ let cdpMsgId = 1;
 let cdpTargetId = '';
 let cdpConnecting = false;
 let cdpPollerTimer: NodeJS.Timeout | null = null;
+let cdpNewDocScriptId = '';
+let cdpRegisterScriptMsgId = 0;
 
 function loadTvOverlayScript(): string {
   const candidates = [
@@ -389,12 +396,29 @@ function loadTvOverlayScript(): string {
   return '';
 }
 
-function cdpSend(method: string, params: Record<string, any> = {}) {
+function buildBootstrapOverlayScript(): string {
+  const overlayScript = loadTvOverlayScript();
+  if (!overlayScript) return '';
+  return `window.__YT_TV_CONFIG = ${JSON.stringify({ deviceName: getEffectiveDeviceName() })};\n${overlayScript}`;
+}
+
+function cdpSend(method: string, params: Record<string, any> = {}): number {
+  const id = cdpMsgId++;
   if (cdpWs && cdpWs.readyState === WebSocket.OPEN) {
     try {
-      cdpWs.send(JSON.stringify({ id: cdpMsgId++, method, params }));
+      cdpWs.send(JSON.stringify({ id, method, params }));
     } catch {}
   }
+  return id;
+}
+
+function registerCdpNewDocumentScript(scriptSource: string) {
+  if (!scriptSource) return;
+  if (cdpNewDocScriptId) {
+    cdpSend('Page.removeScriptToEvaluateOnNewDocument', { identifier: cdpNewDocScriptId });
+    cdpNewDocScriptId = '';
+  }
+  cdpRegisterScriptMsgId = cdpSend('Page.addScriptToEvaluateOnNewDocument', { source: scriptSource });
 }
 
 function sendToTvOverlay(payload: any) {
@@ -411,7 +435,8 @@ async function getAutomationSettingsObj() {
   const onWake = (await persistentStore.get('automation.onWake')) || '';
   const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
   const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
-  return { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake };
+  const pauseOnHide = (await persistentStore.get('automation.pauseOnHide')) !== false;
+  return { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
 }
 
 async function pushCdpStateSync() {
@@ -433,7 +458,7 @@ async function pushCdpStateSync() {
     type: 'stateSync',
     localIp: liveIp,
     port: PORT,
-    deviceName: DEVICE_NAME,
+    deviceName: getEffectiveDeviceName(),
     displays,
     selectedDisplay,
     automationSettings,
@@ -524,7 +549,31 @@ async function handleTvOverlayMessage(msg: any) {
     if (typeof s.onWake === 'string') await persistentStore.set('automation.onWake', s.onWake.trim());
     if (typeof s.collapseOnZeroVolume === 'boolean') await persistentStore.set('automation.collapseOnZeroVolume', s.collapseOnZeroVolume);
     if (typeof s.restoreOnWake === 'boolean') await persistentStore.set('automation.restoreOnWake', s.restoreOnWake);
-    await pushCdpStateSync();
+    if (typeof s.pauseOnHide === 'boolean') await persistentStore.set('automation.pauseOnHide', s.pauseOnHide);
+
+    let shouldReloadForName = false;
+    if (typeof msg.customDeviceName === 'string') {
+      const prevEffective = getEffectiveDeviceName();
+      const nextClean = msg.customDeviceName.trim();
+      customDeviceName = nextClean === DEVICE_NAME ? '' : nextClean;
+      await persistentStore.set('tv.customDeviceName', customDeviceName);
+      if (getEffectiveDeviceName() !== prevEffective) {
+        shouldReloadForName = true;
+      }
+    }
+
+    if (shouldReloadForName) {
+      const boot = buildBootstrapOverlayScript();
+      if (boot) {
+        registerCdpNewDocumentScript(boot);
+      }
+      await pushCdpStateSync();
+      setTimeout(() => {
+        sendToTvOverlay({ type: 'reload' });
+      }, 150);
+    } else {
+      await pushCdpStateSync();
+    }
     return;
   }
 
@@ -576,16 +625,17 @@ async function pollCdpTargets() {
 
     ws.on('open', () => {
       cdpConnecting = false;
+      cdpNewDocScriptId = '';
       console.log(`[CDP Bridge] Đã kết nối tới YouTube TV (${target.url})`);
-      const overlayScript = loadTvOverlayScript();
+      const bootstrapScript = buildBootstrapOverlayScript();
       cdpSend('Page.enable');
       cdpSend('Runtime.enable');
       cdpSend('Network.enable');
       cdpSend('Network.setUserAgentOverride', { userAgent: TV_USER_AGENT });
       cdpSend('Runtime.addBinding', { name: '__ytTvBridge' });
-      if (overlayScript) {
-        cdpSend('Page.addScriptToEvaluateOnNewDocument', { source: overlayScript });
-        cdpSend('Runtime.evaluate', { expression: overlayScript, silent: true });
+      if (bootstrapScript) {
+        registerCdpNewDocumentScript(bootstrapScript);
+        cdpSend('Runtime.evaluate', { expression: bootstrapScript, silent: true });
       }
       setTimeout(() => {
         pushCdpStateSync().catch(() => {});
@@ -595,14 +645,16 @@ async function pollCdpTargets() {
     ws.on('message', (raw: Buffer | string) => {
       try {
         const evt = JSON.parse(raw.toString());
-        if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
+        if (evt.id && evt.id === cdpRegisterScriptMsgId && evt.result?.identifier) {
+          cdpNewDocScriptId = evt.result.identifier;
+        } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
           const payload = JSON.parse(evt.params.payload || '{}');
           handleTvOverlayMessage(payload).catch(() => {});
         } else if (evt.method === 'Page.frameNavigated' && !evt.params?.frame?.parentId) {
           setTimeout(() => {
-            const overlayScript = loadTvOverlayScript();
-            if (overlayScript) {
-              cdpSend('Runtime.evaluate', { expression: overlayScript, silent: true });
+            const bootstrapScript = buildBootstrapOverlayScript();
+            if (bootstrapScript) {
+              cdpSend('Runtime.evaluate', { expression: bootstrapScript, silent: true });
             }
             pushCdpStateSync().catch(() => {});
           }, 500);
@@ -698,12 +750,15 @@ async function enterStandbyMode(reason: string = 'Thao tác thủ công') {
   cancelAutoStandby();
   console.log(`[YouTube Cast Standby] Kích hoạt Chế độ chờ (Standby) [Lý do: ${reason}]. Thu nhỏ ẩn cửa sổ PC.`);
   isStandby = true;
-  isVideoPlaying = false;
+  const pauseSetting = (await persistentStore.get('automation.pauseOnHide')) !== false;
+  if (pauseSetting) {
+    isVideoPlaying = false;
+    sendToTvOverlay({ type: 'control', action: 'pauseForStandby' });
+  }
   currentPositionSeconds = 0;
   if (LEGACY_LOUNGE_ENABLED) {
     ytPlayer.stop().catch(() => {});
   }
-  sendToTvOverlay({ type: 'control', action: 'pause' });
   broadcastStandbyState(true);
   broadcastControl({ action: 'standby' });
   await pushCdpStateSync();
@@ -717,6 +772,7 @@ async function exitStandbyMode(reason: string = 'Đánh thức / Bắt đầu ph
   isStandby = false;
   broadcastStandbyState(false);
   broadcastControl({ action: 'wake' });
+  sendToTvOverlay({ type: 'control', action: 'resumeAfterWake' });
   await pushCdpStateSync();
   
   const restoreSetting = await persistentStore.get('automation.restoreOnWake');
@@ -1098,8 +1154,12 @@ class WebCastPlayer extends Player {
 const ytPlayer = new WebCastPlayer();
 const persistentStore = new PersistentDataStore();
 
-// Khôi phục cài đặt độ phân giải và phụ đề đã lưu
+// Khôi phục cài đặt độ phân giải, phụ đề và tên TV đã lưu
 (async () => {
+  const savedName = await persistentStore.get('tv.customDeviceName');
+  if (typeof savedName === 'string' && savedName.trim()) {
+    customDeviceName = savedName.trim();
+  }
   const savedQuality = await persistentStore.get('tv.preferredQuality');
   if (typeof savedQuality === 'string' && savedQuality) {
     preferredQuality = savedQuality;
@@ -1288,7 +1348,10 @@ function launchKioskBrowser(display: DisplayInfo) {
     '--profile-directory=Default',
     '--no-first-run',
     '--no-default-browser-check',
-    '--disable-features=ProfilePicker',
+    '--disable-features=CalculateNativeWinOcclusion,ProfilePicker',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
     '--disable-session-crashed-bubble',
     `--user-agent=${TV_USER_AGENT}`,
     `--remote-debugging-port=${CDP_PORT}`,
@@ -2046,7 +2109,7 @@ app.get('/api/status', (req, res) => {
     cdpConnected: Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN),
     localIp: liveIp,
     port: PORT,
-    deviceName: DEVICE_NAME,
+    deviceName: getEffectiveDeviceName(),
     pairingCode: LEGACY_LOUNGE_ENABLED ? formatPairingCode(realPairingCode) : 'Xem trên YouTube TV',
     rawPairingCode: realPairingCode,
     isLoungeConnected: LEGACY_LOUNGE_ENABLED ? (ytReceiver.status as string) === 'running' : Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN),
@@ -2250,18 +2313,21 @@ app.get('/api/settings/automation', async (req, res) => {
   const onWake = (await persistentStore.get('automation.onWake')) || '';
   const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
   const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
+  const pauseOnHide = (await persistentStore.get('automation.pauseOnHide')) !== false;
 
   return res.json({
     onZeroVolume,
     onWake,
     collapseOnZeroVolume,
-    restoreOnWake
+    restoreOnWake,
+    pauseOnHide,
+    customDeviceName: getEffectiveDeviceName()
   });
 });
 
 // Lưu cấu hình tự động hóa & custom actions (Chỉ cho phép localhost)
 app.post('/api/settings/automation', requireLocalhost, async (req, res) => {
-  const { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake } = req.body || {};
+  const { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide, customDeviceName: nextName } = req.body || {};
   if (typeof onZeroVolume === 'string') {
     await persistentStore.set('automation.onZeroVolume', onZeroVolume.trim());
   }
@@ -2273,6 +2339,14 @@ app.post('/api/settings/automation', requireLocalhost, async (req, res) => {
   }
   if (typeof restoreOnWake === 'boolean') {
     await persistentStore.set('automation.restoreOnWake', restoreOnWake);
+  }
+  if (typeof pauseOnHide === 'boolean') {
+    await persistentStore.set('automation.pauseOnHide', pauseOnHide);
+  }
+  if (typeof nextName === 'string') {
+    const clean = nextName.trim();
+    customDeviceName = clean === DEVICE_NAME ? '' : clean;
+    await persistentStore.set('tv.customDeviceName', customDeviceName);
   }
 
   await pushCdpStateSync();

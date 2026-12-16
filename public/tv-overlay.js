@@ -2,27 +2,60 @@
   if (window.__ytTvOverlayInstalled) return;
   window.__ytTvOverlayInstalled = true;
 
+  // 1. Spoof Page Visibility API so YouTube TV stays connected to iPhone even when minimized
+  try {
+    const proto = typeof Document !== 'undefined' ? Document.prototype : null;
+    if (proto) {
+      Object.defineProperty(proto, 'hidden', { configurable: true, get: () => false });
+      Object.defineProperty(proto, 'webkitHidden', { configurable: true, get: () => false });
+      Object.defineProperty(proto, 'visibilityState', { configurable: true, get: () => 'visible' });
+      Object.defineProperty(proto, 'webkitVisibilityState', { configurable: true, get: () => 'visible' });
+    }
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'webkitHidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    Object.defineProperty(document, 'webkitVisibilityState', { configurable: true, get: () => 'visible' });
+    document.hasFocus = () => true;
+
+    const blockVisibilityEvent = (e) => {
+      try { e.stopImmediatePropagation(); } catch {}
+    };
+    for (const evtName of ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze']) {
+      document.addEventListener(evtName, blockVisibilityEvent, true);
+      window.addEventListener(evtName, blockVisibilityEvent, true);
+    }
+  } catch {}
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const initialDeviceName = (typeof window !== 'undefined' && window.__YT_TV_CONFIG && window.__YT_TV_CONFIG.deviceName)
+    ? String(window.__YT_TV_CONFIG.deviceName)
+    : 'Youtube TV (PC)';
 
   const state = {
     localIp: '127.0.0.1',
     port: 8547,
-    deviceName: 'Youtube TV (PC)',
+    deviceName: initialDeviceName,
     displays: [],
     selectedDisplay: null,
     automationSettings: {
       onZeroVolume: '',
       onWake: '',
       collapseOnZeroVolume: true,
-      restoreOnWake: true
+      restoreOnWake: true,
+      pauseOnHide: true
     },
     qrDataUrl: '',
     isStandby: false,
     volume: 30,
+    lastNonZeroVolume: 30,
     muted: false,
     hasSeenNonZeroVolume: false,
     hasInitializedMediaState: false,
     isHiddenByZeroVol: false,
+    pausedByStandby: false,
+    wakeCooldownUntil: 0,
+    lastVideoId: '',
+    lastVideoChangeAt: 0,
     activeModal: null, // 'display' | 'qr' | 'settings' | 'update' | null
     testStatusText: '',
     testStatusError: false,
@@ -57,6 +90,106 @@
   let lastReportedMuted = null;
   let lastReportedMetaKey = '';
   let cancelNoticeActive = false;
+
+  function rewriteLoungeUrl(urlStr) {
+    if (typeof urlStr !== 'string' || !urlStr.includes('/api/lounge/')) return urlStr;
+    try {
+      const u = new URL(urlStr, window.location.origin);
+      let changed = false;
+      if (u.searchParams.has('name')) {
+        u.searchParams.set('name', state.deviceName);
+        changed = true;
+      }
+      if (u.searchParams.has('screen_name')) {
+        u.searchParams.set('screen_name', state.deviceName);
+        changed = true;
+      }
+      return changed ? u.toString() : urlStr;
+    } catch {
+      return urlStr;
+    }
+  }
+
+  function rewriteLoungeBody(body) {
+    if (!body) return body;
+    try {
+      if (body instanceof URLSearchParams) {
+        if (!body.has('screen_name') && !body.has('name')) return body;
+        const cloned = new URLSearchParams(body.toString());
+        if (cloned.has('screen_name')) cloned.set('screen_name', state.deviceName);
+        if (cloned.has('name')) cloned.set('name', state.deviceName);
+        return cloned;
+      }
+      if (typeof body === 'string' && (body.includes('screen_name=') || body.includes('name='))) {
+        const params = new URLSearchParams(body);
+        let changed = false;
+        if (params.has('screen_name')) {
+          params.set('screen_name', state.deviceName);
+          changed = true;
+        }
+        if (params.has('name')) {
+          params.set('name', state.deviceName);
+          changed = true;
+        }
+        return changed ? params.toString() : body;
+      }
+    } catch {}
+    return body;
+  }
+
+  function installLoungeNameInterceptor() {
+    try {
+      if (typeof window.fetch === 'function' && !window.__ytTvFetchWrapped) {
+        window.__ytTvFetchWrapped = true;
+        const origFetch = window.fetch.bind(window);
+        window.fetch = function(input, init) {
+          try {
+            if (typeof input === 'string' && input.includes('/api/lounge/')) {
+              const nextUrl = rewriteLoungeUrl(input);
+              const nextInit = init && init.body ? { ...init, body: rewriteLoungeBody(init.body) } : init;
+              return origFetch(nextUrl, nextInit);
+            }
+            if (input instanceof Request && input.url && input.url.includes('/api/lounge/')) {
+              const nextUrl = rewriteLoungeUrl(input.url);
+              const nextInit = init && init.body ? { ...init, body: rewriteLoungeBody(init.body) } : init;
+              if (nextUrl !== input.url || nextInit !== init) {
+                return origFetch(nextUrl, nextInit);
+              }
+            }
+          } catch {}
+          return origFetch(input, init);
+        };
+      }
+
+      if (typeof XMLHttpRequest !== 'undefined' && !XMLHttpRequest.prototype.__ytTvXhrWrapped) {
+        XMLHttpRequest.prototype.__ytTvXhrWrapped = true;
+        const origOpen = XMLHttpRequest.prototype.open;
+        const origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function(method, url) {
+          const args = Array.from(arguments);
+          try {
+            if (typeof url === 'string' && url.includes('/api/lounge/')) {
+              this.__ytTvIsLounge = true;
+              args[1] = rewriteLoungeUrl(url);
+            } else {
+              this.__ytTvIsLounge = false;
+            }
+          } catch {}
+          return origOpen.apply(this, args);
+        };
+        XMLHttpRequest.prototype.send = function(body) {
+          try {
+            if (this.__ytTvIsLounge && body) {
+              return origSend.call(this, rewriteLoungeBody(body));
+            }
+          } catch {}
+          return origSend.apply(this, arguments);
+        };
+      }
+    } catch {}
+  }
+
+  installLoungeNameInterceptor();
 
   function bridgeSend(payload) {
     try {
@@ -300,6 +433,7 @@
 
     if (!muted && vol > 0) {
       state.hasSeenNonZeroVolume = true;
+      state.lastNonZeroVolume = vol;
       cancelZeroVolumeHide(true);
 
       const transitioningFromZero = prevMuted || prevVol === 0;
@@ -308,13 +442,26 @@
       if ((state.isHiddenByZeroVol || state.isStandby) && (isExplicitCommand || transitioningFromZero || isActivelyPlayingAudio)) {
         state.isHiddenByZeroVol = false;
         state.isStandby = false;
+        state.wakeCooldownUntil = Date.now() + 2000;
+        if (state.pausedByStandby) {
+          state.pausedByStandby = false;
+          const mp = getMoviePlayer();
+          if (mp && typeof mp.playVideo === 'function') {
+            try { mp.playVideo(); } catch {}
+          } else if (vid && vid.paused) {
+            vid.play().catch(() => {});
+          }
+        }
         bridgeSend({ type: 'wake', volume: vol });
       }
     }
 
     if (!state.hasInitializedMediaState && !isExplicitCommand) {
       state.hasInitializedMediaState = true;
-      if (!muted && vol > 0) state.hasSeenNonZeroVolume = true;
+      if (!muted && vol > 0) {
+        state.hasSeenNonZeroVolume = true;
+        state.lastNonZeroVolume = vol;
+      }
       lastReportedVol = vol;
       lastReportedMuted = muted;
       return;
@@ -322,9 +469,13 @@
     state.hasInitializedMediaState = true;
 
     const isZeroOrMute = muted || vol === 0;
+    const onWatchPage = window.location.hash.includes('/watch');
+    const pastCooldown = Date.now() > state.wakeCooldownUntil;
+    const pastTransition = Date.now() - state.lastVideoChangeAt > 2000;
     const transitionedToZero = (!prevMuted && prevVol > 0) && isZeroOrMute;
+    const canPassiveHide = onWatchPage && pastCooldown && pastTransition && transitionedToZero;
 
-    if (isZeroOrMute && (transitionedToZero || (isExplicitCommand && state.hasSeenNonZeroVolume) || isExplicitCommand)) {
+    if (isZeroOrMute && (isExplicitCommand || canPassiveHide)) {
       if (!state.isHiddenByZeroVol && state.automationSettings.collapseOnZeroVolume) {
         startZeroVolumeGracePeriod();
       }
@@ -456,9 +607,26 @@
         ui.modalCard.appendChild(notice);
       }
 
-      const draft = { ...state.automationSettings };
+      const draft = {
+        ...state.automationSettings,
+        pauseOnHide: state.automationSettings.pauseOnHide !== false,
+        customDeviceName: state.deviceName || ''
+      };
 
       const form = el('div', 'settings-form');
+
+      // Custom TV Device Name section
+      const secName = el('div', 'settings-sec');
+      secName.appendChild(el('label', 'field-label', '📺 Tên thiết bị TV hiển thị trên điện thoại:'));
+      const inputName = document.createElement('input');
+      inputName.type = 'text';
+      inputName.className = 'text-input';
+      inputName.placeholder = 'VD: Youtube TV (Phòng Khách)';
+      inputName.value = draft.customDeviceName || '';
+      inputName.addEventListener('input', () => { draft.customDeviceName = inputName.value; });
+      secName.appendChild(inputName);
+      secName.appendChild(el('div', 'list-item-sub', 'Đổi tên sẽ tự tải lại YouTube TV để đồng bộ tên mới.'));
+      form.appendChild(secName);
 
       // Zero volume section
       const sec1 = el('div', 'settings-sec');
@@ -488,6 +656,15 @@
       chkLabel1.appendChild(chk1);
       chkLabel1.appendChild(el('span', '', 'Tự động ẩn (thu nhỏ) cửa sổ TV khi kéo âm lượng về 0%'));
       sec1.appendChild(chkLabel1);
+
+      const chkLabelPause = el('label', 'chk-row');
+      const chkPause = document.createElement('input');
+      chkPause.type = 'checkbox';
+      chkPause.checked = draft.pauseOnHide !== false;
+      chkPause.addEventListener('change', () => { draft.pauseOnHide = chkPause.checked; });
+      chkLabelPause.appendChild(chkPause);
+      chkLabelPause.appendChild(el('span', '', 'Tạm dừng video khi ẩn TV (tắt để nút âm lượng cứng iPhone luôn bám TV)'));
+      sec1.appendChild(chkLabelPause);
       form.appendChild(sec1);
 
       // Wake section
@@ -533,9 +710,11 @@
           onZeroVolume: draft.onZeroVolume.trim(),
           onWake: draft.onWake.trim(),
           collapseOnZeroVolume: Boolean(draft.collapseOnZeroVolume),
-          restoreOnWake: Boolean(draft.restoreOnWake)
+          restoreOnWake: Boolean(draft.restoreOnWake),
+          pauseOnHide: Boolean(draft.pauseOnHide)
         };
-        bridgeSend({ type: 'save_automation', settings: state.automationSettings });
+        const nextName = draft.customDeviceName.trim();
+        bridgeSend({ type: 'save_automation', settings: state.automationSettings, customDeviceName: nextName });
         closeModal();
       });
       footer.appendChild(cancelBtn);
@@ -1231,11 +1410,38 @@
     }, true);
 
     document.addEventListener('playing', () => {
+      const mp = getMoviePlayer();
+      let vidId = '';
+      try {
+        if (mp && typeof mp.getVideoData === 'function') {
+          vidId = mp.getVideoData()?.video_id || '';
+        }
+      } catch {}
+      if (!vidId) {
+        const m = (window.location.hash + window.location.search).match(/[?&]v=([\w-]{11})/);
+        if (m && m[1]) vidId = m[1];
+      }
+      if (vidId && vidId !== state.lastVideoId) {
+        state.lastVideoId = vidId;
+        state.lastVideoChangeAt = Date.now();
+      }
+
       const a = readCurrentAudioState();
-      if ((state.isHiddenByZeroVol || state.isStandby) && !a.muted && a.volume > 0) {
+      if ((state.isHiddenByZeroVol || state.isStandby) && window.location.hash.includes('/watch')) {
+        if (a.muted || a.volume <= 0) {
+          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : 30;
+          applyAudioToPlayer(restoreVol, false);
+          state.volume = restoreVol;
+          state.muted = false;
+        } else {
+          state.lastNonZeroVolume = a.volume;
+        }
         state.isHiddenByZeroVol = false;
         state.isStandby = false;
-        bridgeSend({ type: 'wake', volume: a.volume });
+        state.pausedByStandby = false;
+        state.wakeCooldownUntil = Date.now() + 2000;
+        bridgeSend({ type: 'wake', volume: state.volume });
+        renderOsd(state.volume, false, true);
       }
       reportVideoMetadata();
     }, true);
@@ -1323,11 +1529,46 @@
       return;
     }
 
+    if (msg.type === 'reload') {
+      window.location.reload();
+      return;
+    }
+
     if (msg.type === 'control') {
       const vid = getActiveMedia();
+      const mp = getMoviePlayer();
       const cur = readCurrentAudioState();
 
-      if (msg.action === 'setVolume') {
+      if (msg.action === 'pauseForStandby') {
+        if (state.automationSettings.pauseOnHide !== false) {
+          state.pausedByStandby = true;
+          if (mp && typeof mp.pauseVideo === 'function') {
+            try { mp.pauseVideo(); } catch {}
+          }
+          if (vid && !vid.paused) {
+            try { vid.pause(); } catch {}
+          }
+        }
+      } else if (msg.action === 'resumeAfterWake') {
+        if (cur.muted || cur.volume <= 0) {
+          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : 30;
+          applyAudioToPlayer(restoreVol, false);
+          state.volume = restoreVol;
+          state.muted = false;
+          renderOsd(restoreVol, false, true);
+        }
+        state.isHiddenByZeroVol = false;
+        state.isStandby = false;
+        state.wakeCooldownUntil = Date.now() + 2000;
+        if (state.pausedByStandby) {
+          state.pausedByStandby = false;
+          if (mp && typeof mp.playVideo === 'function') {
+            try { mp.playVideo(); } catch {}
+          } else if (vid && vid.paused) {
+            vid.play().catch(() => {});
+          }
+        }
+      } else if (msg.action === 'setVolume') {
         const nextVol = Math.max(0, Math.min(100, Math.round(Number(msg.value) || 0)));
         applyAudioToPlayer(nextVol, false);
         handleObservedVolume(nextVol, false, true);
