@@ -65,6 +65,40 @@ namespace YouTubeTVReceiver
             string tsxCli = Path.Combine(appDir, "node_modules", "tsx", "dist", "cli.mjs");
             string serverTs = Path.Combine(appDir, "server.ts");
 
+            // Tu dong kiem tra Node.js va cai dat thu vien lan dau cho ban tai tu GitHub (chua co node_modules)
+            if (!File.Exists(serverMjs) && !File.Exists(distServerMjs) && File.Exists(serverTs) && !File.Exists(tsxCli))
+            {
+                bool hasNode = File.Exists(nodePath) || IsCommandAvailable("node", "-v");
+                if (!hasNode)
+                {
+                    MessageBox.Show(
+                        "Máy tính này chưa cài đặt Node.js (v18+).\n\nVui lòng tải và cài đặt Node.js tại https://nodejs.org rồi mở lại YouTubeTV.exe.",
+                        "YouTube TV Receiver",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                    return;
+                }
+
+                try
+                {
+                    ProcessStartInfo psiInstall = new ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = "/c title YouTube TV Receiver - Dang cai dat thu vien lan dau... & echo Dang cai dat thu vien lan dau (npm install)... Vui long cho 1 phut... & npm install --no-audit --no-fund",
+                        WorkingDirectory = appDir,
+                        UseShellExecute = false,
+                        CreateNoWindow = false,
+                        WindowStyle = ProcessWindowStyle.Normal
+                    };
+                    using (Process pInstall = Process.Start(psiInstall))
+                    {
+                        if (pInstall != null) pInstall.WaitForExit();
+                    }
+                }
+                catch { }
+            }
+
             if (File.Exists(serverMjs))
             {
                 serverArgs = "\"" + serverMjs + "\"";
@@ -81,6 +115,17 @@ namespace YouTubeTVReceiver
             // 2. Start fresh server on port 8547
             bool serverRunning = IsServerReady();
             Process nodeProc = null;
+
+            if (!serverRunning && string.IsNullOrEmpty(serverArgs))
+            {
+                MessageBox.Show(
+                    "Không tìm thấy mã nguồn máy chủ (server.mjs hoặc node_modules\\tsx). Vui lòng chạy 'npm install' trong thư mục ứng dụng rồi thử lại.",
+                    "YouTube TV Receiver",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                return;
+            }
 
             if (!serverRunning && !string.IsNullOrEmpty(serverArgs))
             {
@@ -140,11 +185,12 @@ namespace YouTubeTVReceiver
             string browserPath = FindBrowser();
             if (string.IsNullOrEmpty(browserPath))
             {
-                Process.Start("http://localhost:8547?tv=1");
+                Process.Start("https://www.youtube.com/tv");
                 return;
             }
 
-            string chromeArgs = "--user-data-dir=\"" + tempProfile + "\" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=ProfilePicker --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 " + displayFlags + " --autoplay-policy=no-user-gesture-required --start-fullscreen --app=\"http://localhost:8547?tv=1\"";
+            string tvUserAgent = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager";
+            string chromeArgs = "--user-data-dir=\"" + tempProfile + "\" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=ProfilePicker --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 --user-agent=\"" + tvUserAgent + "\" --remote-debugging-port=9229 " + displayFlags + " --autoplay-policy=no-user-gesture-required --start-fullscreen --app=\"https://www.youtube.com/tv\"";
 
             ProcessStartInfo psiBrowser = new ProcessStartInfo
             {
@@ -261,6 +307,35 @@ namespace YouTubeTVReceiver
                 using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
                 {
                     return res.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static bool IsCommandAvailable(string cmd, string args)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = cmd,
+                    Arguments = args,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using (Process p = Process.Start(psi))
+                {
+                    if (p == null) return false;
+                    if (!p.WaitForExit(3000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return false;
+                    }
+                    return p.ExitCode == 0;
                 }
             }
             catch

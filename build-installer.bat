@@ -44,6 +44,7 @@ if not exist build-staging\resources mkdir build-staging\resources
 
 xcopy /E /I /Y dist build-staging\dist >nul
 copy /Y public\remote.html build-staging\public\remote.html >nul
+copy /Y public\tv-overlay.js build-staging\public\tv-overlay.js >nul
 copy /Y resources\YouTubeTV.exe build-staging\YouTubeTV.exe >nul
 copy /Y resources\app.ico build-staging\resources\app.ico >nul
 copy /Y bin\TvWindowManager.exe build-staging\bin\TvWindowManager.exe >nul

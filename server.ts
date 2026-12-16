@@ -6,6 +6,7 @@ import fs from 'fs';
 import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import os from 'os';
+import QRCode from 'qrcode';
 import YouTubeCastReceiver, { Player, Constants } from 'yt-cast-receiver';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -70,22 +71,25 @@ function getLocalIpAddress(): string {
   return '127.0.0.1';
 }
 
-const localIp = getLocalIpAddress();
+const TV_USER_AGENT = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager';
+const CDP_PORT = Number(process.env.CDP_PORT) || 9229;
+const TV_URL = 'https://www.youtube.com/tv';
+const LEGACY_LOUNGE_ENABLED = process.env.ENABLE_LEGACY_LOUNGE === '1';
+
 const pcHostname = os.hostname() || 'Windows-PC';
 const DEVICE_NAME = `Youtube TV (${pcHostname})`;
 
-// Trạng thái Chế độ chờ (Standby) - Mặc định bật khi khởi động app và khi ngắt kết nối
-// Khi ở chế độ chờ: video hoàn toàn không chạy để tiết kiệm tài nguyên, TV vẫn lắng nghe kết nối từ điện thoại
-let isStandby = true;
+// Trong chế độ Official YouTube TV, cửa sổ hiển thị sẵn youtube.com/tv; isStandby=true khi thu nhỏ/ẩn TV
+let isStandby = LEGACY_LOUNGE_ENABLED;
 
 // Store current casted video and connected clients
 let currentVideo = {
   videoId: '', // Rỗng khi ở chế độ chờ
-  title: 'Chế độ chờ (Standby)',
+  title: isStandby ? 'Chế độ chờ (Standby)' : 'YouTube TV',
   isPlaying: false,
   startSeconds: 0,
   timestamp: Date.now(),
-  source: 'Chế độ chờ (Standby)'
+  source: isStandby ? 'Chế độ chờ (Standby)' : 'YouTube TV Chính Chủ'
 };
 
 let realPairingCode = '';
@@ -362,6 +366,278 @@ function cancelAutoStandby() {
 }
 
 // ==========================================
+// CHROME DEVTOOLS PROTOCOL (CDP) BRIDGE TO OFFICIAL YOUTUBE TV
+// ==========================================
+let cdpWs: WebSocket | null = null;
+let cdpMsgId = 1;
+let cdpTargetId = '';
+let cdpConnecting = false;
+let cdpPollerTimer: NodeJS.Timeout | null = null;
+
+function loadTvOverlayScript(): string {
+  const candidates = [
+    path.resolve(__dirname, 'public', 'tv-overlay.js'),
+    path.resolve(process.cwd(), 'public', 'tv-overlay.js')
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        return fs.readFileSync(p, 'utf8');
+      }
+    } catch {}
+  }
+  return '';
+}
+
+function cdpSend(method: string, params: Record<string, any> = {}) {
+  if (cdpWs && cdpWs.readyState === WebSocket.OPEN) {
+    try {
+      cdpWs.send(JSON.stringify({ id: cdpMsgId++, method, params }));
+    } catch {}
+  }
+}
+
+function sendToTvOverlay(payload: any) {
+  if (!cdpWs || cdpWs.readyState !== WebSocket.OPEN) return;
+  const serialized = JSON.stringify(payload);
+  cdpSend('Runtime.evaluate', {
+    expression: `typeof window.__ytTvReceive === 'function' && window.__ytTvReceive(${serialized});`,
+    silent: true
+  });
+}
+
+async function getAutomationSettingsObj() {
+  const onZeroVolume = (await persistentStore.get('automation.onZeroVolume')) || '';
+  const onWake = (await persistentStore.get('automation.onWake')) || '';
+  const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
+  const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
+  return { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake };
+}
+
+async function pushCdpStateSync() {
+  if (!cdpWs || cdpWs.readyState !== WebSocket.OPEN) return;
+  const liveIp = getLocalIpAddress();
+  const displays = cachedDisplays.length > 0 ? cachedDisplays : await detectDisplays();
+  const selectedDisplay = await getTargetDisplay();
+  const automationSettings = await getAutomationSettingsObj();
+  let qrDataUrl = '';
+  try {
+    qrDataUrl = await QRCode.toDataURL(`http://${liveIp}:${PORT}/remote`, {
+      width: 260,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' }
+    });
+  } catch {}
+
+  sendToTvOverlay({
+    type: 'stateSync',
+    localIp: liveIp,
+    port: PORT,
+    deviceName: DEVICE_NAME,
+    displays,
+    selectedDisplay,
+    automationSettings,
+    qrDataUrl,
+    isStandby,
+    updateInfo: { ...updateState }
+  });
+}
+
+async function handleTvOverlayMessage(msg: any) {
+  if (!msg || typeof msg !== 'object') return;
+
+  if (msg.type === 'volume_change') {
+    if (typeof msg.volume === 'number') {
+      currentVolumeLevel = Math.max(0, Math.min(100, Math.round(msg.volume)));
+    }
+    if (typeof msg.muted === 'boolean') {
+      isVolumeMuted = msg.muted;
+    }
+    connectedClients.forEach(client => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({
+          type: 'control',
+          action: isVolumeMuted ? 'mute' : 'setVolume',
+          value: currentVolumeLevel
+        }));
+      }
+    });
+    return;
+  }
+
+  if (msg.type === 'volume_zero') {
+    currentVolumeLevel = 0;
+    isVolumeMuted = true;
+    await handleVolumeAutomation(0, true, 'YouTube TV Volume 0');
+    return;
+  }
+
+  if (msg.type === 'wake') {
+    if (typeof msg.volume === 'number' && msg.volume > 0) {
+      currentVolumeLevel = Math.max(0, Math.min(100, Math.round(msg.volume)));
+      isVolumeMuted = false;
+    }
+    if (isStandby) {
+      await exitStandbyMode('YouTube TV Wake / Volume > 0');
+    }
+    return;
+  }
+
+  if (msg.type === 'video_meta') {
+    if (msg.videoId) currentVideo.videoId = msg.videoId;
+    if (msg.title) currentVideo.title = msg.title;
+    if (typeof msg.isPlaying === 'boolean') {
+      currentVideo.isPlaying = msg.isPlaying;
+      isVideoPlaying = msg.isPlaying;
+    }
+    currentVideo.source = 'YouTube TV Chính Chủ';
+    currentVideo.timestamp = Date.now();
+    connectedClients.forEach(client => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({
+          type: 'cast_video',
+          video: currentVideo,
+          isStandby,
+          volume: currentVolumeLevel,
+          isMuted: isVolumeMuted
+        }));
+      }
+    });
+    return;
+  }
+
+  if (msg.type === 'select_display') {
+    const displays = await detectDisplays();
+    const target = displays.find(d => (msg.deviceName && d.deviceName === msg.deviceName) || (msg.id && d.id === Number(msg.id)));
+    if (target) {
+      preferredDisplayDeviceName = target.deviceName;
+      await persistentStore.set('tv.preferredDisplay', target.deviceName);
+      await moveKioskWindowToDisplay(target);
+      await pushCdpStateSync();
+    }
+    return;
+  }
+
+  if (msg.type === 'save_automation' && msg.settings) {
+    const s = msg.settings;
+    if (typeof s.onZeroVolume === 'string') await persistentStore.set('automation.onZeroVolume', s.onZeroVolume.trim());
+    if (typeof s.onWake === 'string') await persistentStore.set('automation.onWake', s.onWake.trim());
+    if (typeof s.collapseOnZeroVolume === 'boolean') await persistentStore.set('automation.collapseOnZeroVolume', s.collapseOnZeroVolume);
+    if (typeof s.restoreOnWake === 'boolean') await persistentStore.set('automation.restoreOnWake', s.restoreOnWake);
+    await pushCdpStateSync();
+    return;
+  }
+
+  if (msg.type === 'test_automation') {
+    const result = await runCustomAutomation(msg.trigger || 'zero_volume', msg.command);
+    sendToTvOverlay({ type: 'automation_test_result', ...result });
+    return;
+  }
+
+  if (msg.type === 'check_update') {
+    await checkForUpdates();
+    return;
+  }
+
+  if (msg.type === 'apply_update') {
+    await performSafeUpdate();
+    return;
+  }
+
+  if (msg.type === 'standby') {
+    await enterStandbyMode('YouTube TV Overlay');
+    return;
+  }
+
+  if (msg.type === 'quit') {
+    triggerCleanShutdown();
+  }
+}
+
+async function pollCdpTargets() {
+  if (cdpConnecting || (cdpWs && cdpWs.readyState === WebSocket.OPEN)) return;
+
+  cdpConnecting = true;
+  try {
+    const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    if (!res.ok) return;
+    const targets = (await res.json()) as any[];
+    if (!Array.isArray(targets)) return;
+
+    const pages = targets.filter(t => t?.type === 'page' && typeof t.webSocketDebuggerUrl === 'string' && typeof t.url === 'string');
+    const target = pages.find(t => t.url.includes('youtube.com/tv')) || pages.find(t => t.url.includes('youtube.com'));
+    if (!target) return;
+
+    cdpTargetId = target.id || '';
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    cdpWs = ws;
+
+    ws.on('open', () => {
+      cdpConnecting = false;
+      console.log(`[CDP Bridge] Đã kết nối tới YouTube TV (${target.url})`);
+      const overlayScript = loadTvOverlayScript();
+      cdpSend('Page.enable');
+      cdpSend('Runtime.enable');
+      cdpSend('Network.enable');
+      cdpSend('Network.setUserAgentOverride', { userAgent: TV_USER_AGENT });
+      cdpSend('Runtime.addBinding', { name: '__ytTvBridge' });
+      if (overlayScript) {
+        cdpSend('Page.addScriptToEvaluateOnNewDocument', { source: overlayScript });
+        cdpSend('Runtime.evaluate', { expression: overlayScript, silent: true });
+      }
+      setTimeout(() => {
+        pushCdpStateSync().catch(() => {});
+      }, 250);
+    });
+
+    ws.on('message', (raw: Buffer | string) => {
+      try {
+        const evt = JSON.parse(raw.toString());
+        if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
+          const payload = JSON.parse(evt.params.payload || '{}');
+          handleTvOverlayMessage(payload).catch(() => {});
+        } else if (evt.method === 'Page.frameNavigated' && !evt.params?.frame?.parentId) {
+          setTimeout(() => {
+            const overlayScript = loadTvOverlayScript();
+            if (overlayScript) {
+              cdpSend('Runtime.evaluate', { expression: overlayScript, silent: true });
+            }
+            pushCdpStateSync().catch(() => {});
+          }, 500);
+        }
+      } catch {}
+    });
+
+    ws.on('close', () => {
+      if (cdpWs === ws) cdpWs = null;
+      cdpTargetId = '';
+      cdpConnecting = false;
+    });
+
+    ws.on('error', () => {
+      if (cdpWs === ws) cdpWs = null;
+      cdpConnecting = false;
+    });
+  } catch {
+    // Chrome CDP not ready yet
+  } finally {
+    if (!cdpWs || cdpWs.readyState !== WebSocket.OPEN) {
+      cdpConnecting = false;
+    }
+  }
+}
+
+function startCdpBridgePoller() {
+  if (cdpPollerTimer) clearInterval(cdpPollerTimer);
+  cdpPollerTimer = setInterval(() => {
+    pollCdpTargets().catch(() => {});
+  }, 2000);
+  pollCdpTargets().catch(() => {});
+}
+
+// ==========================================
 // CUSTOM AUTOMATION ACTIONS & TRIGGER ENGINE
 // Cho phép người dùng cấu hình app / script tự động chạy khi âm lượng về 0 (Mute) hoặc khi đánh thức TV
 // ==========================================
@@ -424,9 +700,13 @@ async function enterStandbyMode(reason: string = 'Thao tác thủ công') {
   isStandby = true;
   isVideoPlaying = false;
   currentPositionSeconds = 0;
-  ytPlayer.stop().catch(() => {});
+  if (LEGACY_LOUNGE_ENABLED) {
+    ytPlayer.stop().catch(() => {});
+  }
+  sendToTvOverlay({ type: 'control', action: 'pause' });
   broadcastStandbyState(true);
   broadcastControl({ action: 'standby' });
+  await pushCdpStateSync();
   await minimizeKioskWindow();
   await runCustomAutomation('zero_volume');
 }
@@ -437,6 +717,7 @@ async function exitStandbyMode(reason: string = 'Đánh thức / Bắt đầu ph
   isStandby = false;
   broadcastStandbyState(false);
   broadcastControl({ action: 'wake' });
+  await pushCdpStateSync();
   
   const restoreSetting = await persistentStore.get('automation.restoreOnWake');
   if (restoreSetting !== false) {
@@ -1009,11 +1290,13 @@ function launchKioskBrowser(display: DisplayInfo) {
     '--no-default-browser-check',
     '--disable-features=ProfilePicker',
     '--disable-session-crashed-bubble',
+    `--user-agent=${TV_USER_AGENT}`,
+    `--remote-debugging-port=${CDP_PORT}`,
     `--window-position=${display.x},${display.y}`,
     `--window-size=${display.width},${display.height}`,
     '--autoplay-policy=no-user-gesture-required',
     '--start-fullscreen',
-    `--app=http://localhost:${PORT}?tv=1`
+    `--app=${TV_URL}`
   ];
   const candidates = [
     process.env['ProgramFiles'] ? path.join(process.env['ProgramFiles'], 'Google/Chrome/Application/chrome.exe') : '',
@@ -1327,7 +1610,7 @@ const ytReceiver = new YouTubeCastReceiver(ytPlayer, {
   },
   dial: {
     corsAllowOrigins: true,
-    bindToAddresses: [localIp]
+    bindToAddresses: [getLocalIpAddress()]
   } as any,
   app: {
     enableAutoplayOnConnect: true,
@@ -1535,13 +1818,19 @@ wss.on('connection', (ws: WebSocket) => {
       }
 
       if (data.type === 'control') {
+        const hasCdpOverlay = !LEGACY_LOUNGE_ENABLED && Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN);
         if (data.action === 'setVolume' && typeof data.value === 'number') {
           currentVolumeLevel = Math.max(0, Math.min(100, Math.round(data.value)));
           isVolumeMuted = false;
-          handleVolumeAutomation(currentVolumeLevel, false, 'Remote WebSocket');
+          // Trong chế độ CDP Overlay, để overlay chạy đếm ngược an toàn 1.5s rồi mới gửi 'volume_zero'
+          if (!hasCdpOverlay || currentVolumeLevel > 0) {
+            handleVolumeAutomation(currentVolumeLevel, false, 'Remote WebSocket');
+          }
         } else if (data.action === 'mute') {
           isVolumeMuted = true;
-          handleVolumeAutomation(currentVolumeLevel, true, 'Remote WebSocket');
+          if (!hasCdpOverlay) {
+            handleVolumeAutomation(currentVolumeLevel, true, 'Remote WebSocket');
+          }
         } else if (data.action === 'unMute') {
           isVolumeMuted = false;
           handleVolumeAutomation(currentVolumeLevel, false, 'Remote WebSocket');
@@ -1608,7 +1897,10 @@ wss.on('connection', (ws: WebSocket) => {
           console.log(`[Player Settings] Chuyển đổi phụ đề: ${subtitlesEnabled ? `BẬT (${subtitlesLang})` : 'TẮT'}`);
         }
 
-        // Forward control commands to TV screen & remotes
+        // Forward control commands to TV screen, CDP overlay & remotes
+        if (['setVolume', 'volumeUp', 'volumeDown', 'mute', 'unMute', 'toggleMute', 'play', 'pause', 'togglePlay', 'seekRelative', 'seekTo'].includes(data.action)) {
+          sendToTvOverlay({ type: 'control', action: data.action, value: data.value ?? data.volume ?? data.offset });
+        }
         connectedClients.forEach(client => {
           if (client !== ws && client.readyState === WebSocket.OPEN) {
             client.send(JSON.stringify(data));
@@ -1625,6 +1917,7 @@ wss.on('connection', (ws: WebSocket) => {
           lastSeekTimestamp = 0;
           currentPositionSeconds = 0;
           positionLastUpdated = Date.now();
+          sendToTvOverlay({ type: 'control', action: 'castVideo', videoId: vid });
           broadcastVideo({
             videoId: vid,
             title: data.title || `Video YouTube (${vid})`,
@@ -1658,8 +1951,12 @@ pairingService.on('error', (err: any) => {
   }, 5000);
 });
 
-// Start YouTube Cast receiver services
+// Start YouTube Cast receiver services (Legacy mode only if explicitly enabled)
 async function initCastReceiver() {
+  if (!LEGACY_LOUNGE_ENABLED) {
+    console.log('[Official TV Mode] Đang chạy chế độ YouTube TV Chính Chủ (https://www.youtube.com/tv) + CDP Bridge.');
+    return;
+  }
   try {
     await ytReceiver.start();
     pairingService.start();
@@ -1670,6 +1967,7 @@ async function initCastReceiver() {
 }
 
 initCastReceiver();
+startCdpBridgePoller();
 
 // ==========================================
 // HTTP ENDPOINTS
@@ -1725,6 +2023,7 @@ app.post('/api/cast', async (req, res) => {
     positionLastUpdated = Date.now();
 
     resolveVideoMetadataAsync(targetId);
+    sendToTvOverlay({ type: 'control', action: 'castVideo', videoId: targetId });
 
     broadcastVideo({
       videoId: targetId,
@@ -1741,13 +2040,16 @@ app.post('/api/cast', async (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
+  const liveIp = getLocalIpAddress();
   return res.json({
-    localIp,
+    mode: LEGACY_LOUNGE_ENABLED ? 'legacy-lounge' : 'official-tv',
+    cdpConnected: Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN),
+    localIp: liveIp,
     port: PORT,
     deviceName: DEVICE_NAME,
-    pairingCode: formatPairingCode(realPairingCode),
+    pairingCode: LEGACY_LOUNGE_ENABLED ? formatPairingCode(realPairingCode) : 'Xem trên YouTube TV',
     rawPairingCode: realPairingCode,
-    isLoungeConnected: (ytReceiver.status as string) === 'running',
+    isLoungeConnected: LEGACY_LOUNGE_ENABLED ? (ytReceiver.status as string) === 'running' : Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN),
     isStandby,
     currentVideo,
     position: Math.floor(currentPositionSeconds),
@@ -1821,6 +2123,13 @@ app.post('/api/toggle', async (req, res) => {
 
 // Refresh pairing code endpoint
 app.post('/api/refresh-code', async (req, res) => {
+  if (!LEGACY_LOUNGE_ENABLED) {
+    return res.json({
+      success: true,
+      mode: 'official-tv',
+      pairingCode: 'Xem trên YouTube TV'
+    });
+  }
   try {
     pairingService.stop();
     pairingService.start();
@@ -1883,6 +2192,7 @@ app.post('/api/displays/select', async (req, res) => {
   console.log(`[Display Manager] Đã lưu cài đặt màn hình: Màn hình ${target.id} (${target.deviceName}) [${target.x},${target.y}]`);
 
   await moveKioskWindowToDisplay(target);
+  await pushCdpStateSync();
 
   broadcastControl({
     action: 'displayChanged',
@@ -1897,6 +2207,42 @@ app.post('/api/displays/select', async (req, res) => {
     displays
   });
 });
+
+// Middleware bảo mật nội bộ: Chặn thiết bị lạ trên Wi-Fi/LAN gọi các API nhạy cảm (chạy lệnh Windows / tắt app)
+function requireLocalhost(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const ip = req.socket?.remoteAddress || '';
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    error: 'Forbidden: Only localhost (PC) is permitted to invoke this endpoint.'
+  });
+}
+
+function triggerCleanShutdown() {
+  console.log('[System] Nhận lệnh Tắt ứng dụng...');
+  broadcastControl({ action: 'quit' });
+  setTimeout(() => {
+    try {
+      server.close();
+    } catch {}
+
+    // Đóng cửa sổ trình duyệt Kiosk (YouTubeTV_Profile) mà không ảnh hưởng trình duyệt cá nhân
+    if (process.platform === 'win32') {
+      exec(
+        `powershell -WindowStyle Hidden -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*YouTubeTV_Profile*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"`,
+        { windowsHide: true },
+        () => {
+          process.exit(0);
+        }
+      );
+      setTimeout(() => process.exit(0), 1200);
+    } else {
+      process.exit(0);
+    }
+  }, 300);
+}
 
 // Lấy cấu hình tự động hóa & custom actions
 app.get('/api/settings/automation', async (req, res) => {
@@ -1913,8 +2259,8 @@ app.get('/api/settings/automation', async (req, res) => {
   });
 });
 
-// Lưu cấu hình tự động hóa & custom actions
-app.post('/api/settings/automation', async (req, res) => {
+// Lưu cấu hình tự động hóa & custom actions (Chỉ cho phép localhost)
+app.post('/api/settings/automation', requireLocalhost, async (req, res) => {
   const { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake } = req.body || {};
   if (typeof onZeroVolume === 'string') {
     await persistentStore.set('automation.onZeroVolume', onZeroVolume.trim());
@@ -1929,6 +2275,8 @@ app.post('/api/settings/automation', async (req, res) => {
     await persistentStore.set('automation.restoreOnWake', restoreOnWake);
   }
 
+  await pushCdpStateSync();
+
   console.log('[Automation Settings] Đã cập nhật cài đặt tự động hóa thành công:', {
     onZeroVolume,
     onWake,
@@ -1939,39 +2287,267 @@ app.post('/api/settings/automation', async (req, res) => {
   return res.json({ success: true, message: 'Đã lưu cấu hình tự động hóa thành công!' });
 });
 
-// Chạy thử (Test Run) lệnh tự động hóa ngay từ UI
-app.post('/api/settings/automation/test', async (req, res) => {
+// Chạy thử (Test Run) lệnh tự động hóa ngay từ UI (Chỉ cho phép localhost)
+app.post('/api/settings/automation/test', requireLocalhost, async (req, res) => {
   const { command, trigger } = req.body || {};
   const targetTrigger = trigger || 'zero_volume';
   const result = await runCustomAutomation(targetTrigger, command);
   return res.json(result);
 });
 
-// Quit app endpoint (Đóng Kiosk TV & tắt máy chủ từ chế độ Fullscreen)
-app.post('/api/quit', async (req, res) => {
-  console.log('[System] Nhận lệnh Tắt ứng dụng từ giao diện...');
-  broadcastControl({ action: 'quit' });
-  res.json({ success: true });
+// ==========================================
+// SAFE 1-CLICK SELF-UPDATER (GitHub Public Repo - Safe Mode)
+// ==========================================
+const UPDATE_REPO_OWNER = 'viphuygia';
+const UPDATE_REPO_NAME = 'youtube-tv-pc-receiver';
+const UPDATE_REMOTE = 'origin';
+const UPDATE_BRANCH = 'main';
 
-  setTimeout(() => {
-    try {
-      server.close();
-    } catch {}
+const updateState = {
+  checking: false,
+  updating: false,
+  hasUpdate: false,
+  canAutoUpdate: false,
+  currentCommit: '',
+  latestCommit: '',
+  commitsBehind: 0,
+  changelog: [] as string[],
+  isDirty: false,
+  dirtyFiles: [] as string[],
+  statusMessage: '',
+  error: '',
+  lastCheckedAt: 0
+};
 
-    // Đóng cửa sổ trình duyệt Kiosk được mở bởi start.bat (YouTubeTV_Profile) mà không ảnh hưởng trình duyệt cá nhân
-    if (process.platform === 'win32') {
-      exec(
-        `powershell -WindowStyle Hidden -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*YouTubeTV_Profile*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"`,
-        { windowsHide: true },
-        () => {
-          process.exit(0);
-        }
-      );
-      setTimeout(() => process.exit(0), 1200);
+function runExecAsync(command: string, timeoutMs = 15000): Promise<{ ok: boolean; stdout: string; stderr: string; error?: string }> {
+  return new Promise((resolve) => {
+    exec(command, { cwd: __dirname, windowsHide: true, timeout: timeoutMs }, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        stdout: (stdout || '').toString(),
+        stderr: (stderr || '').toString(),
+        error: err ? err.message : undefined
+      });
+    });
+  });
+}
+
+function broadcastUpdateState() {
+  sendToTvOverlay({
+    type: 'update_status',
+    updateInfo: { ...updateState }
+  });
+}
+
+async function checkForUpdates() {
+  if (updateState.checking || updateState.updating) {
+    return { ...updateState };
+  }
+
+  updateState.checking = true;
+  updateState.error = '';
+  updateState.statusMessage = 'Đang kiểm tra bản cập nhật từ GitHub...';
+  broadcastUpdateState();
+
+  try {
+    const hasGit = fs.existsSync(path.join(__dirname, '.git'));
+    if (hasGit) {
+      const statusRes = await runExecAsync('git status --porcelain');
+      const dirtyLines = statusRes.ok
+        ? statusRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+        : [];
+      updateState.isDirty = dirtyLines.length > 0;
+      updateState.dirtyFiles = dirtyLines;
+
+      const curRes = await runExecAsync('git rev-parse --short HEAD');
+      if (curRes.ok) {
+        updateState.currentCommit = curRes.stdout.trim();
+      }
+
+      const fetchRes = await runExecAsync(`git fetch ${UPDATE_REMOTE} ${UPDATE_BRANCH}`, 15000);
+      if (!fetchRes.ok) {
+        updateState.canAutoUpdate = false;
+        updateState.error = `Không thể kết nối GitHub (${UPDATE_REMOTE}/${UPDATE_BRANCH}): ${fetchRes.stderr.trim() || fetchRes.error || 'Lỗi mạng'}`;
+        updateState.statusMessage = 'Kiểm tra cập nhật thất bại.';
+        return { ...updateState };
+      }
+
+      const latestRes = await runExecAsync(`git rev-parse --short ${UPDATE_REMOTE}/${UPDATE_BRANCH}`);
+      if (latestRes.ok) {
+        updateState.latestCommit = latestRes.stdout.trim();
+      }
+
+      const countRes = await runExecAsync(`git rev-list --count HEAD..${UPDATE_REMOTE}/${UPDATE_BRANCH}`);
+      const behind = countRes.ok ? parseInt(countRes.stdout.trim(), 10) : 0;
+      updateState.commitsBehind = Number.isFinite(behind) && behind > 0 ? behind : 0;
+
+      if (updateState.commitsBehind > 0) {
+        const logRes = await runExecAsync(`git log HEAD..${UPDATE_REMOTE}/${UPDATE_BRANCH} --oneline -n 5`);
+        updateState.changelog = logRes.ok
+          ? logRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+          : [];
+      } else {
+        updateState.changelog = [];
+      }
+
+      updateState.canAutoUpdate = true;
+      updateState.hasUpdate = updateState.commitsBehind > 0;
+      updateState.statusMessage = updateState.hasUpdate
+        ? `Có ${updateState.commitsBehind} bản cập nhật mới trên GitHub!`
+        : 'Bạn đang dùng phiên bản mới nhất.';
     } else {
-      process.exit(0);
+      updateState.canAutoUpdate = false;
+      updateState.isDirty = false;
+      updateState.dirtyFiles = [];
+      try {
+        const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/commits/${UPDATE_BRANCH}`, {
+          signal: AbortSignal.timeout(8000),
+          headers: { 'User-Agent': 'YouTube-TV-Receiver' }
+        });
+        if (res.ok) {
+          const data = (await res.json()) as any;
+          updateState.latestCommit = typeof data?.sha === 'string' ? data.sha.slice(0, 7) : '';
+          const msg = typeof data?.commit?.message === 'string' ? data.commit.message.split(/\r?\n/)[0].trim() : '';
+          updateState.changelog = msg ? [`${updateState.latestCommit} ${msg}`] : [];
+        }
+      } catch {}
+      updateState.statusMessage = 'Không tìm thấy thư mục .git — vui lòng cập nhật thủ công từ GitHub.';
     }
-  }, 300);
+  } finally {
+    updateState.checking = false;
+    updateState.lastCheckedAt = Date.now();
+    broadcastUpdateState();
+  }
+
+  return { ...updateState };
+}
+
+async function performSafeUpdate(): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
+  if (updateState.updating) {
+    return { success: false, error: 'Đang trong quá trình cập nhật.' };
+  }
+
+  if (!fs.existsSync(path.join(__dirname, '.git'))) {
+    updateState.error = 'Không tìm thấy thư mục .git để tự động cập nhật.';
+    broadcastUpdateState();
+    return { success: false, error: updateState.error };
+  }
+
+  // Safe Mode: kiểm tra thay đổi cục bộ trước khi kéo code
+  const statusRes = await runExecAsync('git status --porcelain');
+  const dirtyLines = statusRes.ok
+    ? statusRes.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    : [];
+  if (dirtyLines.length > 0) {
+    updateState.isDirty = true;
+    updateState.dirtyFiles = dirtyLines;
+    updateState.error = 'Phát hiện thay đổi cục bộ chưa commit. Chế độ An toàn đã dừng cập nhật để tránh ghi đè code của bạn.';
+    updateState.statusMessage = 'Đã dừng cập nhật (Chế độ An toàn).';
+    broadcastUpdateState();
+    return {
+      success: false,
+      code: 'DIRTY_WORKTREE',
+      error: updateState.error,
+      dirtyFiles: dirtyLines
+    };
+  }
+
+  updateState.isDirty = false;
+  updateState.dirtyFiles = [];
+  updateState.updating = true;
+  updateState.error = '';
+  updateState.statusMessage = 'Đang tải mã nguồn mới từ GitHub (git pull)...';
+  broadcastUpdateState();
+
+  try {
+    const oldHead = (await runExecAsync('git rev-parse HEAD')).stdout.trim();
+    const pullRes = await runExecAsync(`git pull --ff-only ${UPDATE_REMOTE} ${UPDATE_BRANCH}`, 25000);
+    if (!pullRes.ok) {
+      updateState.error = `Không thể cập nhật tự động (git pull --ff-only thất bại): ${pullRes.stderr.trim() || pullRes.error || 'Lỗi không xác định'}`;
+      updateState.statusMessage = 'Cập nhật thất bại.';
+      updateState.updating = false;
+      broadcastUpdateState();
+      return { success: false, error: updateState.error };
+    }
+
+    const newHead = (await runExecAsync('git rev-parse HEAD')).stdout.trim();
+    if (oldHead === newHead) {
+      updateState.hasUpdate = false;
+      updateState.commitsBehind = 0;
+      updateState.changelog = [];
+      updateState.updating = false;
+      updateState.statusMessage = 'Ứng dụng đã ở phiên bản mới nhất.';
+      broadcastUpdateState();
+      return { success: true, updated: false };
+    }
+
+    const diffRes = await runExecAsync(`git diff --name-only ${oldHead} ${newHead}`);
+    const changedFiles = diffRes.ok
+      ? diffRes.stdout.split(/\r?\n/).map(f => f.trim()).filter(Boolean)
+      : [];
+    if (changedFiles.includes('package.json') || changedFiles.includes('package-lock.json')) {
+      updateState.statusMessage = 'Phát hiện thay đổi thư viện, đang chạy npm install...';
+      broadcastUpdateState();
+      await runExecAsync('npm install --no-audit --no-fund', 120000);
+    }
+
+    updateState.hasUpdate = false;
+    updateState.commitsBehind = 0;
+    updateState.changelog = [];
+    updateState.currentCommit = newHead.slice(0, 7);
+    updateState.latestCommit = newHead.slice(0, 7);
+    updateState.updating = false;
+    updateState.statusMessage = 'Cập nhật thành công! Đang khởi động lại YouTube TV...';
+    broadcastUpdateState();
+
+    setTimeout(() => {
+      const launcherExe = path.join(__dirname, 'YouTubeTV.exe');
+      const startBat = path.join(__dirname, 'start.bat');
+      if (process.platform === 'win32') {
+        if (fs.existsSync(launcherExe)) {
+          const child = spawn(launcherExe, [], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true });
+          child.unref();
+        } else if (fs.existsSync(startBat)) {
+          const child = spawn('cmd.exe', ['/c', startBat], { cwd: __dirname, detached: true, stdio: 'ignore', windowsHide: true });
+          child.unref();
+        }
+      }
+    }, 1000);
+
+    return { success: true, updated: true, restarted: true };
+  } catch (err: any) {
+    updateState.error = err?.message || 'Lỗi cập nhật không xác định';
+    updateState.updating = false;
+    broadcastUpdateState();
+    return { success: false, error: updateState.error };
+  }
+}
+
+// Kiểm tra trạng thái cập nhật từ GitHub
+app.get('/api/update/status', async (req, res) => {
+  if (req.query?.refresh === '1') {
+    await checkForUpdates();
+  }
+  return res.json({ ...updateState });
+});
+
+app.post('/api/update/check', requireLocalhost, async (req, res) => {
+  const result = await checkForUpdates();
+  return res.json(result);
+});
+
+app.post('/api/update/apply', requireLocalhost, async (req, res) => {
+  const result = await performSafeUpdate();
+  if (!result.success) {
+    return res.status(result.code === 'DIRTY_WORKTREE' ? 409 : 500).json(result);
+  }
+  return res.json(result);
+});
+
+// Quit app endpoint (Đóng Kiosk TV & tắt máy chủ từ chế độ Fullscreen - Chỉ cho phép localhost)
+app.post('/api/quit', requireLocalhost, async (req, res) => {
+  res.json({ success: true });
+  triggerCleanShutdown();
 });
 
 // ==========================================
@@ -2041,7 +2617,10 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`YouTube Cast Receiver running on http://${localIp}:${PORT} (Local PC mode ready)`);
+    console.log(`YouTube Cast Receiver running on http://${getLocalIpAddress()}:${PORT} (Mode: ${LEGACY_LOUNGE_ENABLED ? 'Legacy Lounge' : 'Official YouTube TV + CDP'})`);
+    setTimeout(() => {
+      checkForUpdates().catch(() => {});
+    }, 5000);
   });
 }
 

@@ -74,7 +74,8 @@ if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "EDGE_PATH=%
 set "POS_FLAGS="
 for /f "delims=" %%i in ('curl -s http://127.0.0.1:8547/api/display-flags') do set "POS_FLAGS=%%i"
 
-set FLAGS=--user-data-dir="%TEMP%\YouTubeTV_Profile" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=ProfilePicker --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 %POS_FLAGS% --autoplay-policy=no-user-gesture-required --start-fullscreen --app="http://localhost:8547?tv=1"
+set "TV_UA=Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager"
+set FLAGS=--user-data-dir="%TEMP%\YouTubeTV_Profile" --profile-directory=Default --no-first-run --no-default-browser-check --disable-features=ProfilePicker --disable-session-crashed-bubble --disk-cache-size=1 --media-cache-size=1 --user-agent="%TV_UA%" --remote-debugging-port=9229 %POS_FLAGS% --autoplay-policy=no-user-gesture-required --start-fullscreen --app="https://www.youtube.com/tv"
 
 if defined CHROME_PATH (
     start "" "%CHROME_PATH%" %FLAGS%
