@@ -129,6 +129,10 @@ namespace YouTubeTVReceiver
 
             if (!serverRunning && !string.IsNullOrEmpty(serverArgs))
             {
+                string logPath = Path.Combine(Path.GetTempPath(), "YouTubeTV_server.log");
+                object logLock = new object();
+                try { File.WriteAllText(logPath, ""); } catch { }
+
                 try
                 {
                     ProcessStartInfo psiNode = new ProcessStartInfo
@@ -138,13 +142,29 @@ namespace YouTubeTVReceiver
                         WorkingDirectory = appDir,
                         UseShellExecute = false,
                         CreateNoWindow = true,
-                        WindowStyle = ProcessWindowStyle.Hidden
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
                     };
                     if (File.Exists(Path.Combine(appDir, "dist", "index.html")))
                     {
                         psiNode.EnvironmentVariables["NODE_ENV"] = "production";
                     }
-                    nodeProc = Process.Start(psiNode);
+                    nodeProc = new Process();
+                    nodeProc.StartInfo = psiNode;
+                    DataReceivedEventHandler appendLog = (s, e) =>
+                    {
+                        if (string.IsNullOrEmpty(e.Data)) return;
+                        lock (logLock)
+                        {
+                            try { File.AppendAllText(logPath, e.Data + Environment.NewLine); } catch { }
+                        }
+                    };
+                    nodeProc.OutputDataReceived += appendLog;
+                    nodeProc.ErrorDataReceived += appendLog;
+                    nodeProc.Start();
+                    nodeProc.BeginOutputReadLine();
+                    nodeProc.BeginErrorReadLine();
                 }
                 catch (Exception ex)
                 {
@@ -152,17 +172,35 @@ namespace YouTubeTVReceiver
                     return;
                 }
 
-                // Wait up to 15 seconds for server to be ready
+                // Wait up to 30 seconds for server to be ready, fail immediately if Node exits
                 int attempts = 0;
-                while (!IsServerReady() && attempts < 30)
+                while (!IsServerReady() && attempts < 60)
                 {
+                    if (nodeProc != null && nodeProc.HasExited)
+                    {
+                        Thread.Sleep(200);
+                        string tail = ReadLogTail(logPath, 15);
+                        MessageBox.Show(
+                            "Máy chủ YouTube TV đã dừng sớm (mã thoát: " + nodeProc.ExitCode + ").\n\nChi tiết log (" + logPath + "):\n" + tail,
+                            "YouTube TV Receiver",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error
+                        );
+                        return;
+                    }
                     Thread.Sleep(500);
                     attempts++;
                 }
 
                 if (!IsServerReady())
                 {
-                    MessageBox.Show("Máy chủ YouTube TV không phản hồi trong 15 giây. Vui lòng kiểm tra lại.", "YouTube TV Receiver", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    string tail = ReadLogTail(logPath, 15);
+                    MessageBox.Show(
+                        "Máy chủ YouTube TV không phản hồi trong 30 giây.\n\nChi tiết log (" + logPath + "):\n" + tail,
+                        "YouTube TV Receiver",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
                     return;
                 }
             }
@@ -312,6 +350,24 @@ namespace YouTubeTVReceiver
             catch
             {
                 return false;
+            }
+        }
+
+        static string ReadLogTail(string path, int maxLines)
+        {
+            try
+            {
+                if (!File.Exists(path)) return "(không có log)";
+                string[] lines = File.ReadAllLines(path);
+                if (lines.Length == 0) return "(log trống)";
+                int start = Math.Max(0, lines.Length - maxLines);
+                string[] slice = new string[lines.Length - start];
+                Array.Copy(lines, start, slice, 0, slice.Length);
+                return string.Join(Environment.NewLine, slice);
+            }
+            catch (Exception ex)
+            {
+                return "(không đọc được log: " + ex.Message + ")";
             }
         }
 

@@ -7,10 +7,30 @@ import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import { randomUUID } from 'crypto';
+import { createRequire } from 'module';
 import QRCode from 'qrcode';
-// @ts-ignore
-import dial from '@patrickkfkan/peer-dial';
 import YouTubeCastReceiver, { Player, Constants } from 'yt-cast-receiver';
+
+const requireFromHere = createRequire(import.meta.url);
+let cachedDialModule: any = null;
+async function loadPeerDial(): Promise<any> {
+  if (cachedDialModule) return cachedDialModule;
+  try {
+    const mod: any = await import('@patrickkfkan/peer-dial');
+    cachedDialModule = mod?.default || mod;
+    return cachedDialModule;
+  } catch {
+    try {
+      const ytcrPkgPath = requireFromHere.resolve('yt-cast-receiver/package.json');
+      const ytcrRequire = createRequire(ytcrPkgPath);
+      const mod = ytcrRequire('@patrickkfkan/peer-dial');
+      cachedDialModule = mod?.default || mod;
+      return cachedDialModule;
+    } catch {
+      return null;
+    }
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2059,6 +2079,13 @@ function attachDialSsdpHandlers(dialSrv: any, deviceLabel: string, bindIp: strin
 async function startHybridDialServer() {
   if (isDialRunning) return;
   try {
+    const dialLib = await loadPeerDial();
+    if (!dialLib || typeof dialLib.Server !== 'function') {
+      console.warn('[Hybrid DIAL] Không tìm thấy thư viện @patrickkfkan/peer-dial — bỏ qua DIAL/SSDP (vẫn dùng được mã TV & QR Remote).');
+      isDialRunning = false;
+      return;
+    }
+
     let appPid = await persistentStore.get('app.pid');
     if (typeof appPid !== 'string' || !appPid.trim()) {
       appPid = randomUUID();
@@ -2069,7 +2096,7 @@ async function startHybridDialServer() {
     const bindIp = getLocalIpAddress();
     const deviceLabel = getEffectiveDeviceName();
 
-    dialInstance = new dial.Server({
+    dialInstance = new dialLib.Server({
       expressApp: dialApp,
       port: DIAL_PORT,
       host: bindIp,
@@ -2976,15 +3003,18 @@ const isProd = process.env.NODE_ENV === 'production' || fs.existsSync(path.resol
 async function startServer() {
   const distDir = path.resolve(__dirname, 'dist');
   const assetsDir = path.resolve(distDir, 'assets');
+  const hasDist = fs.existsSync(path.resolve(distDir, 'index.html'));
 
-  if (!isProd || !fs.existsSync(path.resolve(distDir, 'index.html'))) {
+  // Trong chế độ Official YouTube TV, UI chính chạy trực tiếp trên youtube.com/tv
+  // Không khởi động Vite dev server khi thiếu dist/ để tránh treo >15s trên máy khác
+  if (!hasDist && LEGACY_LOUNGE_ENABLED) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa'
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (hasDist) {
     // Tự động ánh xạ file bundle .js / .css mới nhất nếu trình duyệt còn lưu cache tên hash cũ (chống tuyệt đối lỗi màn hình trắng)
     app.use('/assets', (req, res, next) => {
       const requestedFile = path.join(assetsDir, path.basename(req.path));
@@ -3032,6 +3062,11 @@ async function startServer() {
       res.setHeader('Expires', '0');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
+  } else {
+    // Fallback siêu nhẹ cho bản clone/ZIP chưa có dist/: chuyển hướng trang chủ về /remote
+    app.get('/', (_req, res) => {
+      res.redirect('/remote');
+    });
   }
 
   server.listen(PORT, '0.0.0.0', () => {
@@ -3041,5 +3076,17 @@ async function startServer() {
     }, 5000);
   });
 }
+
+process.stdout?.on('error', () => {});
+process.stderr?.on('error', () => {});
+
+process.on('uncaughtException', (err: any) => {
+  if (err?.code === 'EPIPE') return;
+  console.error('[UncaughtException]', err?.message || err);
+});
+
+process.on('unhandledRejection', (reason: any) => {
+  console.error('[UnhandledRejection]', reason?.message || reason);
+});
 
 startServer();
