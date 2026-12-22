@@ -610,6 +610,15 @@ async function handleTvOverlayMessage(msg: any) {
     return;
   }
 
+  if (msg.type === 'browse_automation_file') {
+    const target = msg.target === 'wake' ? 'wake' : 'zero_volume';
+    const picked = await pickAutomationFile();
+    if (picked) {
+      sendToTvOverlay({ type: 'browse_file_result', target, path: picked });
+    }
+    return;
+  }
+
   if (msg.type === 'check_update') {
     await checkForUpdates();
     return;
@@ -720,6 +729,32 @@ function startCdpBridgePoller() {
 // CUSTOM AUTOMATION ACTIONS & TRIGGER ENGINE
 // Cho phép người dùng cấu hình app / script tự động chạy khi âm lượng về 0 (Mute) hoặc khi đánh thức TV
 // ==========================================
+async function pickAutomationFile(): Promise<string> {
+  if (process.platform !== 'win32') return '';
+  const ps = `
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object System.Windows.Forms.Form
+$form.TopMost = $true
+$form.Width = 0
+$form.Height = 0
+$form.ShowInTaskbar = $false
+$form.StartPosition = 'Manual'
+$form.Location = New-Object System.Drawing.Point(-32000, -32000)
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = 'Chon file script hoac ung dung (.bat, .cmd, .exe, .ps1)'
+$dlg.Filter = 'Batch & Scripts (*.bat;*.cmd;*.exe;*.ps1)|*.bat;*.cmd;*.exe;*.ps1|All Files (*.*)|*.*'
+$form.Show()
+$form.Activate()
+$res = $dlg.ShowDialog($form)
+$form.Close()
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output $dlg.FileName
+}
+`;
+  const out = await runPowerShellEncoded(ps);
+  return (out || '').trim();
+}
+
 async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: string): Promise<{ success: boolean; command?: string; error?: string; reason?: string }> {
   try {
     let cmd = customCmd;
@@ -732,12 +767,19 @@ async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: 
     }
     if (typeof cmd === 'string' && cmd.trim()) {
       const trimmed = cmd.trim();
+      const unquoted = trimmed.replace(/^"|"$/g, '');
+      const isExistingFile = fs.existsSync(unquoted);
+      const isBatchFile = /\.(bat|cmd)$/i.test(unquoted);
+      const launchCwd = isExistingFile ? path.dirname(unquoted) : undefined;
       console.log(`[Automation Trigger] Kích hoạt tác vụ tự động hóa [${trigger}]: "${trimmed}"`);
       if (process.platform === 'win32') {
+        const launchCmd = isBatchFile && isExistingFile
+          ? `start "" cmd.exe /c "${unquoted}"`
+          : (isExistingFile ? `start "" "${unquoted}"` : `start "" ${trimmed}`);
         // Khởi chạy độc lập bằng start "" để không làm treo tiến trình server Node.js
-        exec(`start "" ${trimmed}`, { windowsHide: true }, (error) => {
+        exec(launchCmd, { cwd: launchCwd, windowsHide: true }, (error) => {
           if (error) {
-            exec(trimmed, { windowsHide: true }, (err2) => {
+            exec(isExistingFile ? `"${unquoted}"` : trimmed, { cwd: launchCwd, windowsHide: true }, (err2) => {
               if (err2) {
                 console.error(`[Automation Trigger Error] Lỗi khi chạy lệnh [${trigger}]:`, err2.message);
               }
@@ -2547,6 +2589,12 @@ app.post('/api/settings/automation/test', requireLocalhost, async (req, res) => 
   const targetTrigger = trigger || 'zero_volume';
   const result = await runCustomAutomation(targetTrigger, command);
   return res.json(result);
+});
+
+// Mở hộp thoại chọn file script (.bat/.cmd/.exe/.ps1) trên Windows (Chỉ cho phép localhost)
+app.post('/api/settings/automation/browse', requireLocalhost, async (req, res) => {
+  const picked = await pickAutomationFile();
+  return res.json({ success: Boolean(picked), path: picked });
 });
 
 // ==========================================

@@ -601,11 +601,6 @@
       ui.modalCard.appendChild(el('h2', 'modal-title', '⚙️ Tự Động Hóa & Âm Lượng = 0'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Tự động thu nhỏ TV khi âm lượng giảm về 0% (sau 1.5s an toàn) và chạy ứng dụng/script Windows tùy chọn.'));
 
-      if (state.testStatusText) {
-        const notice = el('div', 'notice-box' + (state.testStatusError ? ' err' : ''), state.testStatusText);
-        ui.modalCard.appendChild(notice);
-      }
-
       const draft = {
         ...state.automationSettings,
         pauseOnHide: state.automationSettings.pauseOnHide !== false,
@@ -613,6 +608,20 @@
       };
 
       const form = el('div', 'settings-form');
+
+      const attachInputGuards = (inputEl) => {
+        for (const evtName of ['keydown', 'keyup', 'keypress', 'mousedown', 'paste', 'copy', 'cut']) {
+          inputEl.addEventListener(evtName, (e) => {
+            e.stopPropagation();
+          });
+        }
+      };
+
+      const noticeBox = el('div', 'notice-box' + (state.testStatusError ? ' err' : ''), state.testStatusText || '');
+      noticeBox.style.display = state.testStatusText ? 'block' : 'none';
+      // Insert notice right before form (replace earlier static notice if any)
+      ui.settingsNotice = noticeBox;
+      ui.modalCard.appendChild(noticeBox);
 
       // Custom TV Device Name section
       const secName = el('div', 'settings-sec');
@@ -622,6 +631,7 @@
       inputName.className = 'text-input';
       inputName.placeholder = 'VD: Youtube TV (Phòng Khách)';
       inputName.value = draft.customDeviceName || '';
+      attachInputGuards(inputName);
       inputName.addEventListener('input', () => { draft.customDeviceName = inputName.value; });
       secName.appendChild(inputName);
       secName.appendChild(el('div', 'list-item-sub', 'Đổi tên sẽ tự tải lại YouTube TV để đồng bộ tên mới.'));
@@ -636,7 +646,13 @@
       inputZero.className = 'text-input';
       inputZero.placeholder = 'VD: notepad.exe hoặc C:\\Scripts\\hide.bat';
       inputZero.value = draft.onZeroVolume || '';
+      attachInputGuards(inputZero);
       inputZero.addEventListener('input', () => { draft.onZeroVolume = inputZero.value; });
+      const browseZeroBtn = el('button', 'btn-secondary', '📁 Chọn...');
+      browseZeroBtn.type = 'button';
+      browseZeroBtn.addEventListener('click', () => {
+        bridgeSend({ type: 'browse_automation_file', target: 'zero_volume' });
+      });
       const testZeroBtn = el('button', 'btn-secondary', 'Chạy thử');
       testZeroBtn.type = 'button';
       testZeroBtn.addEventListener('click', () => {
@@ -644,6 +660,7 @@
         bridgeSend({ type: 'test_automation', trigger: 'zero_volume', command: inputZero.value.trim() });
       });
       row1.appendChild(inputZero);
+      row1.appendChild(browseZeroBtn);
       row1.appendChild(testZeroBtn);
       sec1.appendChild(row1);
 
@@ -675,7 +692,13 @@
       inputWake.className = 'text-input';
       inputWake.placeholder = 'VD: C:\\Scripts\\wake.bat (có thể để trống)';
       inputWake.value = draft.onWake || '';
+      attachInputGuards(inputWake);
       inputWake.addEventListener('input', () => { draft.onWake = inputWake.value; });
+      const browseWakeBtn = el('button', 'btn-secondary', '📁 Chọn...');
+      browseWakeBtn.type = 'button';
+      browseWakeBtn.addEventListener('click', () => {
+        bridgeSend({ type: 'browse_automation_file', target: 'wake' });
+      });
       const testWakeBtn = el('button', 'btn-secondary', 'Chạy thử');
       testWakeBtn.type = 'button';
       testWakeBtn.addEventListener('click', () => {
@@ -683,8 +706,15 @@
         bridgeSend({ type: 'test_automation', trigger: 'wake', command: inputWake.value.trim() });
       });
       row2.appendChild(inputWake);
+      row2.appendChild(browseWakeBtn);
       row2.appendChild(testWakeBtn);
       sec2.appendChild(row2);
+
+      ui.settingsDraft = draft;
+      ui.settingsInputs = {
+        zero_volume: inputZero,
+        wake: inputWake
+      };
 
       const chkLabel2 = el('label', 'chk-row');
       const chk2 = document.createElement('input');
@@ -1017,13 +1047,15 @@
       .modal-card {
         position: relative;
         width: 100%;
-        max-width: 480px;
+        max-width: 540px;
         background: #0f1422;
         border: 1px solid rgba(255, 255, 255, 0.18);
         border-radius: 24px;
         padding: 24px;
         box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
         color: #f1f5f9;
+        user-select: text;
+        -webkit-user-select: text;
       }
       .modal-close {
         position: absolute;
@@ -1127,6 +1159,7 @@
       .input-row { display: flex; gap: 8px; }
       .text-input {
         flex: 1;
+        min-width: 0;
         padding: 9px 12px;
         border-radius: 10px;
         border: 1px solid #334155;
@@ -1134,6 +1167,10 @@
         color: #fff;
         font-size: 12px;
         font-family: monospace;
+        user-select: text;
+        -webkit-user-select: text;
+        pointer-events: auto;
+        cursor: text;
       }
       .chk-row {
         display: flex;
@@ -1339,6 +1376,11 @@
       if (e.target === modalBackdrop) closeModal();
     });
     const modalCard = el('div', 'modal-card');
+    for (const evtName of ['keydown', 'keyup', 'keypress', 'mousedown']) {
+      modalCard.addEventListener(evtName, (e) => {
+        e.stopPropagation();
+      });
+    }
     modalBackdrop.appendChild(modalCard);
 
     wrap.appendChild(topBar);
@@ -1511,7 +1553,18 @@
         if (!msg.isStandby) state.isHiddenByZeroVol = false;
       }
       updateTopBarInfo();
-      if (state.activeModal) renderModal();
+      if (state.activeModal && state.activeModal !== 'settings') renderModal();
+      return;
+    }
+
+    if (msg.type === 'browse_file_result' && msg.target && typeof msg.path === 'string' && msg.path) {
+      if (ui.settingsInputs && ui.settingsInputs[msg.target]) {
+        ui.settingsInputs[msg.target].value = msg.path;
+      }
+      if (ui.settingsDraft) {
+        if (msg.target === 'zero_volume') ui.settingsDraft.onZeroVolume = msg.path;
+        if (msg.target === 'wake') ui.settingsDraft.onWake = msg.path;
+      }
       return;
     }
 
@@ -1527,7 +1580,13 @@
       state.testStatusText = msg.success
         ? `Chạy thử thành công (${msg.command})`
         : `Lỗi chạy thử: ${msg.error || msg.reason || 'Không rõ'}`;
-      if (state.activeModal === 'settings') renderModal();
+      if (state.activeModal === 'settings') {
+        if (ui.settingsNotice) {
+          ui.settingsNotice.textContent = state.testStatusText;
+          ui.settingsNotice.className = 'notice-box' + (state.testStatusError ? ' err' : '');
+          ui.settingsNotice.style.display = 'block';
+        }
+      }
       return;
     }
 
