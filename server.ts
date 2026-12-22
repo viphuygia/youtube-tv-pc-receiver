@@ -612,9 +612,9 @@ async function handleTvOverlayMessage(msg: any) {
 
   if (msg.type === 'browse_automation_file') {
     const target = msg.target === 'wake' ? 'wake' : 'zero_volume';
-    const picked = await pickAutomationFile();
-    if (picked) {
-      sendToTvOverlay({ type: 'browse_file_result', target, path: picked });
+    const res = await pickAutomationFile();
+    if (res.path || res.error) {
+      sendToTvOverlay({ type: 'browse_file_result', target, path: res.path, error: res.error });
     }
     return;
   }
@@ -729,30 +729,62 @@ function startCdpBridgePoller() {
 // CUSTOM AUTOMATION ACTIONS & TRIGGER ENGINE
 // Cho phép người dùng cấu hình app / script tự động chạy khi âm lượng về 0 (Mute) hoặc khi đánh thức TV
 // ==========================================
-async function pickAutomationFile(): Promise<string> {
-  if (process.platform !== 'win32') return '';
-  const ps = `
-Add-Type -AssemblyName System.Windows.Forms
-$form = New-Object System.Windows.Forms.Form
-$form.TopMost = $true
-$form.Width = 0
-$form.Height = 0
-$form.ShowInTaskbar = $false
-$form.StartPosition = 'Manual'
-$form.Location = New-Object System.Drawing.Point(-32000, -32000)
-$dlg = New-Object System.Windows.Forms.OpenFileDialog
-$dlg.Title = 'Chon file script hoac ung dung (.bat, .cmd, .exe, .ps1)'
-$dlg.Filter = 'Batch & Scripts (*.bat;*.cmd;*.exe;*.ps1)|*.bat;*.cmd;*.exe;*.ps1|All Files (*.*)|*.*'
-$form.Show()
-$form.Activate()
-$res = $dlg.ShowDialog($form)
-$form.Close()
-if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
-  Write-Output $dlg.FileName
-}
-`;
-  const out = await runPowerShellEncoded(ps);
-  return (out || '').trim();
+async function pickAutomationFile(): Promise<{ path: string; error?: string }> {
+  if (process.platform !== 'win32') return { path: '', error: 'Chỉ hỗ trợ trên Windows.' };
+
+  const psScript = [
+    'Add-Type -AssemblyName System.Windows.Forms',
+    'Add-Type -AssemblyName System.Drawing',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '[System.Windows.Forms.Application]::EnableVisualStyles()',
+    '$form = New-Object System.Windows.Forms.Form',
+    '$form.TopMost = $true',
+    '$form.ShowInTaskbar = $false',
+    '$form.FormBorderStyle = "None"',
+    '$form.Opacity = 0',
+    '$form.Width = 1',
+    '$form.Height = 1',
+    '$form.StartPosition = "CenterScreen"',
+    '$form.Show()',
+    '$form.BringToFront()',
+    '$form.Activate()',
+    '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
+    '$dlg.Title = "Chon file script hoac ung dung (.bat, .cmd, .exe, .ps1)"',
+    '$dlg.Filter = "Batch & Scripts (*.bat;*.cmd;*.exe;*.ps1)|*.bat;*.cmd;*.exe;*.ps1|All Files (*.*)|*.*"',
+    '$dlg.RestoreDirectory = $true',
+    '$res = $dlg.ShowDialog($form)',
+    '$form.Dispose()',
+    'if ($res -eq [System.Windows.Forms.DialogResult]::OK) {',
+    '  Write-Output $dlg.FileName',
+    '}'
+  ].join('\r\n');
+
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+
+  return new Promise((resolve) => {
+    const ps = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
+    );
+    let stdout = '';
+    let stderr = '';
+    ps.stdout?.on('data', (d) => { stdout += d.toString('utf8'); });
+    ps.stderr?.on('data', (d) => { stderr += d.toString('utf8'); });
+    ps.on('close', (code) => {
+      const picked = stdout.trim();
+      if (picked) {
+        resolve({ path: picked });
+      } else if (code !== 0 && stderr.trim()) {
+        resolve({ path: '', error: stderr.trim().split(/\r?\n/)[0] });
+      } else {
+        resolve({ path: '' });
+      }
+    });
+    ps.on('error', (err) => {
+      resolve({ path: '', error: err?.message || 'Không thể mở hộp thoại chọn file' });
+    });
+  });
 }
 
 async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: string): Promise<{ success: boolean; command?: string; error?: string; reason?: string }> {
@@ -2593,8 +2625,8 @@ app.post('/api/settings/automation/test', requireLocalhost, async (req, res) => 
 
 // Mở hộp thoại chọn file script (.bat/.cmd/.exe/.ps1) trên Windows (Chỉ cho phép localhost)
 app.post('/api/settings/automation/browse', requireLocalhost, async (req, res) => {
-  const picked = await pickAutomationFile();
-  return res.json({ success: Boolean(picked), path: picked });
+  const result = await pickAutomationFile();
+  return res.json({ success: Boolean(result.path), path: result.path, error: result.error });
 });
 
 // ==========================================

@@ -1557,13 +1557,21 @@
       return;
     }
 
-    if (msg.type === 'browse_file_result' && msg.target && typeof msg.path === 'string' && msg.path) {
-      if (ui.settingsInputs && ui.settingsInputs[msg.target]) {
-        ui.settingsInputs[msg.target].value = msg.path;
+    if (msg.type === 'browse_file_result' && msg.target) {
+      if (msg.error && ui.settingsNotice) {
+        ui.settingsNotice.textContent = `Lỗi mở hộp thoại chọn file: ${msg.error}`;
+        ui.settingsNotice.className = 'notice-box err';
+        ui.settingsNotice.style.display = 'block';
+        return;
       }
-      if (ui.settingsDraft) {
-        if (msg.target === 'zero_volume') ui.settingsDraft.onZeroVolume = msg.path;
-        if (msg.target === 'wake') ui.settingsDraft.onWake = msg.path;
+      if (typeof msg.path === 'string' && msg.path) {
+        if (ui.settingsInputs && ui.settingsInputs[msg.target]) {
+          ui.settingsInputs[msg.target].value = msg.path;
+        }
+        if (ui.settingsDraft) {
+          if (msg.target === 'zero_volume') ui.settingsDraft.onZeroVolume = msg.path;
+          if (msg.target === 'wake') ui.settingsDraft.onWake = msg.path;
+        }
       }
       return;
     }
