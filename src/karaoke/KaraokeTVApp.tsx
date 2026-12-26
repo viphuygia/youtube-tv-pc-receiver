@@ -16,9 +16,10 @@ import {
 } from './karaokeCatalog';
 import { startMicCapture, playPartySfx, speakVietnamese, PartySfxType } from './audioEngine';
 import { TetStageCanvas, TetCanvasHandle } from './TetStageCanvas';
-import { TetWelcomeLobby, TetHostConfigView } from './TetWelcomeLobby';
+import { TetWelcomeLobby, TetHostConfigView, AssistantReplyView, HouseGuideItemView } from './TetWelcomeLobby';
 import { TetCameraLobby, TetPhotoItemView } from './TetCameraLobby';
 import { TetBauCuaBoard, BauCuaStateView } from './TetBauCuaBoard';
+import type { MascotState } from './Tet3DAvatarScene';
 
 interface QueueItem {
   id: string;
@@ -101,6 +102,11 @@ export default function KaraokeTVApp() {
   const [showHostSettings, setShowHostSettings] = useState<boolean>(false);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [lastGreetingBanner, setLastGreetingBanner] = useState<string | null>(null);
+  const [assistantState, setAssistantState] = useState<MascotState>('idle');
+  const [lastAssistantReply, setLastAssistantReply] = useState<AssistantReplyView | null>(null);
+  const [siriListening, setSiriListening] = useState<boolean>(false);
+  const siriRecRef = useRef<any>(null);
+  const assistantTimerRef = useRef<number | null>(null);
   const [hostForm, setHostForm] = useState<TetHostConfigView>({
     familyName: 'Gia Đình Chúc Mừng Năm Mới',
     welcomeMessage: 'Kính chúc quý khách An Khang Thịnh Vượng — Vạn Sự Như Ý!',
@@ -108,7 +114,8 @@ export default function KaraokeTVApp() {
     wifiPassword: '',
     wifiEncryption: 'WPA',
     cameraGreetingEnabled: true,
-    cameraCooldownSec: 25
+    cameraCooldownSec: 25,
+    houseGuides: []
   });
   const [savingHostForm, setSavingHostForm] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -251,10 +258,28 @@ export default function KaraokeTVApp() {
             canvasRef.current?.spawnReaction('lixi', 10);
           } else if (msg.type === 'guest_arrived' && msg.message) {
             setLastGreetingBanner(msg.message);
+            setAssistantState('celebrating');
+            if (assistantTimerRef.current) window.clearTimeout(assistantTimerRef.current);
+            assistantTimerRef.current = window.setTimeout(() => setAssistantState('idle'), 5500);
             canvasRef.current?.spawnFireworkBurst(3);
             canvasRef.current?.spawnReaction('lixi', 8);
             playPartySfx('fanfare');
             window.setTimeout(() => setLastGreetingBanner(null), 12000);
+          } else if (msg.type === 'assistant_reply' && msg.answer) {
+            setLastAssistantReply({
+              question: msg.question || '',
+              sender: msg.sender || 'Khách',
+              answer: msg.answer,
+              intent: msg.intent || 'chat',
+              timestamp: msg.timestamp || Date.now()
+            });
+            setAssistantState('speaking');
+            if (assistantTimerRef.current) window.clearTimeout(assistantTimerRef.current);
+            assistantTimerRef.current = window.setTimeout(() => setAssistantState('idle'), 6000);
+            canvasRef.current?.spawnReaction('blossom', 6);
+            if (msg.speak) {
+              speakVietnamese(msg.answer);
+            }
           } else if (msg.type === 'player_cmd') {
             if (msg.cmd === 'play') sendIframeCmd('playVideo');
             if (msg.cmd === 'pause') sendIframeCmd('pauseVideo');
@@ -530,41 +555,99 @@ export default function KaraokeTVApp() {
     }).catch(() => {});
   }, []);
 
+  const askSiriAssistant = useCallback(async (question: string, sender = 'Khách Trên TV') => {
+    const q = question.trim();
+    if (!q) return;
+    setAssistantState('speaking');
+    await fetch('/api/tet/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, sender })
+    }).catch(() => {});
+  }, []);
+
+  const toggleSiriVoice = useCallback(() => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      askSiriAssistant('Chúc Tết và hướng dẫn dùng app đi!', 'Khách Trước TV');
+      return;
+    }
+    if (siriListening) {
+      try {
+        siriRecRef.current?.stop();
+      } catch {}
+      setSiriListening(false);
+      setAssistantState('idle');
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'vi-VN';
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.onresult = (event: any) => {
+        const text = (event.results?.[0]?.[0]?.transcript || '').trim();
+        if (text) {
+          askSiriAssistant(text, 'Khách Nói Với TV');
+        }
+      };
+      rec.onerror = () => {
+        setSiriListening(false);
+        setAssistantState('idle');
+      };
+      rec.onend = () => {
+        setSiriListening(false);
+      };
+      siriRecRef.current = rec;
+      setSiriListening(true);
+      setAssistantState('listening');
+      rec.start();
+    } catch {
+      setSiriListening(false);
+      setAssistantState('idle');
+    }
+  }, [askSiriAssistant, siriListening]);
+
   const handleVoiceCommand = useCallback(
     async (transcript: string) => {
-      const lower = transcript.toLowerCase();
-      if (lower.includes('karaoke') || lower.includes('hát')) {
-        switchTvMode('karaoke');
-        speakVietnamese('Đã mở sân khấu Karaoke Tết! Mời cả nhà chọn bài nhé!');
-        return;
-      }
-      if (lower.includes('bầu cua')) {
-        switchTvMode('baucua');
-        speakVietnamese('Mở bàn Bầu Cua Tôm Cá ngay đây! Cả nhà đặt Lộc Xu đi nào!');
-        return;
-      }
-      if (lower.includes('wifi') || lower.includes('wi-fi') || lower.includes('mật khẩu') || lower.includes('sảnh')) {
-        switchTvMode('lobby');
-        if (tetConfig.wifiSsid) {
-          speakVietnamese(`Wi-Fi nhà mình tên là ${tetConfig.wifiSsid}, mời quý khách quét mã QR trên màn hình TV để vào mạng ngay nhé!`);
-        } else {
-          speakVietnamese('Mời quý khách xem màn hình Sảnh Chào Khách trên TV nhé!');
-        }
-        return;
-      }
-      if (lower.includes('rút quẻ') || lower.includes('lì xì')) {
-        sendControl({ action: 'luckyDraw', sender: 'Khách Giọng Nói' });
-        return;
-      }
-      sendControl({ action: 'botChat', sender: 'Khách trước TV', text: transcript });
+      await askSiriAssistant(transcript, 'Khách Trước Camera');
     },
-    [sendControl, switchTvMode, tetConfig.wifiSsid]
+    [askSiriAssistant]
   );
 
   const openHostSettingsModal = useCallback(() => {
-    setHostForm(tetConfig);
+    setHostForm({
+      ...tetConfig,
+      houseGuides: (tetConfig.houseGuides || []).map((g) => ({ ...g }))
+    });
     setShowHostSettings(true);
   }, [tetConfig]);
+
+  const updateGuideField = (idx: number, field: keyof HouseGuideItemView, val: string) => {
+    setHostForm((prev) => {
+      const list = [...(prev.houseGuides || [])];
+      list[idx] = { ...list[idx], [field]: val };
+      return { ...prev, houseGuides: list };
+    });
+  };
+
+  const addNewGuideRow = () => {
+    setHostForm((prev) => ({
+      ...prev,
+      houseGuides: [
+        ...(prev.houseGuides || []),
+        { id: `guide-${Date.now()}`, icon: '📍', title: 'Địa điểm mới', keywords: 'tu khoa 1, tu khoa 2', answer: 'Nhập hướng dẫn chỉ đường tại đây...' }
+      ]
+    }));
+  };
+
+  const removeGuideRow = (idx: number) => {
+    setHostForm((prev) => ({
+      ...prev,
+      houseGuides: (prev.houseGuides || []).filter((_, i) => i !== idx)
+    }));
+  };
 
   const saveHostSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -769,6 +852,11 @@ export default function KaraokeTVApp() {
             photosCount={photos.length}
             cameraActive={cameraActive}
             lastGreetingBanner={lastGreetingBanner}
+            assistantState={assistantState}
+            lastAssistantReply={lastAssistantReply}
+            siriListening={siriListening}
+            onAskSiri={askSiriAssistant}
+            onToggleSiriVoice={toggleSiriVoice}
             onSelectMode={switchTvMode}
             onLuckyDraw={() => sendControl({ action: 'luckyDraw', sender: tetConfig.familyName })}
             onTestGreet={() => triggerCameraGreet(true)}
@@ -1466,7 +1554,7 @@ export default function KaraokeTVApp() {
           <form
             onSubmit={saveHostSettings}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-lg w-full rounded-3xl bg-[#180a0e] border border-[#D4AF37]/50 p-6 space-y-4 shadow-2xl select-text"
+            className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-[#180a0e] border border-[#D4AF37]/50 p-6 space-y-4 shadow-2xl select-text"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-[#F3D06B] font-extrabold text-sm uppercase tracking-wider">
@@ -1562,6 +1650,66 @@ export default function KaraokeTVApp() {
                 />
                 Tự động phát pháo hoa &amp; giọng nói MC Bot chào khi Camera thấy khách bước vào
               </label>
+
+              {/* Custom House Guides Editor (Siri Tết Q&A) */}
+              <div className="pt-3 border-t border-[#D4AF37]/25 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-extrabold text-[#F3D06B]">
+                    🗺️ Hướng Dẫn Nhà Cho Siri Tết (Ao tôm, WC, Chỗ để xe...)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addNewGuideRow}
+                    className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 border border-[#D4AF37]/40 text-[#F3D06B] text-[11px] font-bold"
+                  >
+                    + Thêm hướng dẫn
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {(hostForm.houseGuides || []).map((g, idx) => (
+                    <div key={g.id || idx} className="p-2.5 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={g.icon}
+                          onChange={(e) => updateGuideField(idx, 'icon', e.target.value)}
+                          className="w-10 text-center px-1 py-1 rounded-lg bg-black/60 border border-white/15 text-sm"
+                          title="Emoji"
+                        />
+                        <input
+                          type="text"
+                          value={g.title}
+                          onChange={(e) => updateGuideField(idx, 'title', e.target.value)}
+                          placeholder="Tiêu đề (VD: Đường ra ao tôm)"
+                          className="flex-1 px-2.5 py-1 rounded-lg bg-black/60 border border-white/15 text-xs text-white font-bold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeGuideRow(idx)}
+                          className="p-1.5 rounded-lg bg-red-500/20 text-red-200 hover:bg-red-500/35"
+                          title="Xóa"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={g.keywords}
+                        onChange={(e) => updateGuideField(idx, 'keywords', e.target.value)}
+                        placeholder="Từ khóa (cách nhau dấu phẩy: ao tom, ao ca, vuon)"
+                        className="w-full px-2.5 py-1 rounded-lg bg-black/60 border border-white/10 text-[11px] text-[#FDE68A]"
+                      />
+                      <textarea
+                        rows={2}
+                        value={g.answer}
+                        onChange={(e) => updateGuideField(idx, 'answer', e.target.value)}
+                        placeholder="Câu trả lời Siri Tết sẽ đọc..."
+                        className="w-full px-2.5 py-1 rounded-lg bg-black/60 border border-white/10 text-[11px] text-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">

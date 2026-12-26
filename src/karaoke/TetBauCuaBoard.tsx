@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Dices, RotateCcw, Trophy, Sparkles } from 'lucide-react';
 import { playPartySfx } from './audioEngine';
+import { Tet3DBauCuaDice } from './Tet3DBauCuaDice';
 
 export type BauCuaFace = 'bau' | 'cua' | 'tom' | 'ca' | 'ga' | 'nai';
 
@@ -87,23 +88,8 @@ export const TetBauCuaBoard: React.FC<Props> = ({ bauCua, onRefresh }) => {
             <h2 className="text-2xl font-black text-[#fff8e7] mt-0.5">🎲 Bầu Cua Tôm Cá Tết</h2>
           </div>
 
-          {/* 3 Dice Bowl */}
-          <div className={`flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-black/45 border-2 border-[#f2c14e]/60 ${shaking ? 'animate-bounce' : ''}`}>
-            {(bauCua.lastDice || ['bau', 'cua', 'tom']).map((face, idx) => {
-              const info = FACE_MAP[face] || FACES[0];
-              return (
-                <div
-                  key={idx}
-                  className="w-16 h-16 rounded-2xl bg-[#fff8e7] border-2 border-[#f2c14e] flex flex-col items-center justify-center shadow-lg"
-                >
-                  <span className="text-3xl leading-none">{shaking ? '❓' : info.emoji}</span>
-                  <span className="text-[10px] font-black text-[#3b0a12] mt-0.5">
-                    {shaking ? 'Xóc...' : info.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          {/* 3D Tumbling Dice Bowl */}
+          <Tet3DBauCuaDice dice={bauCua.lastDice} shaking={shaking} />
 
           <div className="flex items-center gap-2">
             <button

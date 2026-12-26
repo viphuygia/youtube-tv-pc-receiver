@@ -37,6 +37,68 @@ export interface KaraokeCurrentSong extends KaraokeQueueItem {
 export type TvMode = 'lobby' | 'karaoke' | 'baucua' | 'camera';
 export type BauCuaFace = 'bau' | 'cua' | 'tom' | 'ca' | 'ga' | 'nai';
 
+export interface HouseGuideItem {
+  id: string;
+  title: string;
+  icon: string;
+  keywords: string;
+  answer: string;
+}
+
+export const DEFAULT_HOUSE_GUIDES: HouseGuideItem[] = [
+  {
+    id: 'ao-tom',
+    title: 'Đường ra ao tôm',
+    icon: '🦐',
+    keywords: 'ao tom, ao ca, vuon, sau nha, cau ca, tham quan',
+    answer:
+      'Đi thẳng hết hành lang phòng khách, rẽ phải qua cửa bếp rồi đi thêm khoảng 20 mét là tới ao tôm mát rượi ạ! Nhớ mang dép tổ ong cho đỡ trơn nhé!'
+  },
+  {
+    id: 'toilet',
+    title: 'Nhà vệ sinh',
+    icon: '🚻',
+    keywords: 've sinh, toilet, wc, rua tay, nha tam',
+    answer: 'Nhà vệ sinh nằm ở cuối hành lang bên tay trái, ngay cạnh cầu thang nhé quý khách!'
+  },
+  {
+    id: 'do-an',
+    title: 'Bánh mứt & Nước uống',
+    icon: '🍻',
+    keywords: 'an, uong, tra, bia, nuoc ngot, banh tet, mut, tu lanh',
+    answer:
+      'Bánh mứt và trà nóng có sẵn trên bàn phòng khách, còn bia và nước ngọt ướp lạnh nằm trong tủ lạnh góc bếp — cứ tự nhiên như ở nhà nhé!'
+  },
+  {
+    id: 'de-xe',
+    title: 'Chỗ để xe',
+    icon: '🛵',
+    keywords: 'de xe, bai xe, xe may, oto, cong',
+    answer:
+      'Xe máy cứ chạy thẳng vào sân có mái che bên hông nhà, còn ô tô đậu dọc đường trước cổng rất rộng rãi và an toàn ạ!'
+  },
+  {
+    id: 'li-xi',
+    title: 'Rút quẻ Lì xì',
+    icon: '🧧',
+    keywords: 'li xi, mung tuoi, qua tet',
+    answer:
+      "Muốn nhận lộc đầu năm cứ nói 'Rút quẻ lì xì' hoặc quét mã QR trên TV để hái lộc ngay nhé!"
+  }
+];
+
+function normalizeVi(str: string): string {
+  return (str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface TetHostConfig {
   familyName: string;
   welcomeMessage: string;
@@ -45,6 +107,7 @@ export interface TetHostConfig {
   wifiEncryption: 'WPA' | 'WEP' | 'nopass';
   cameraGreetingEnabled: boolean;
   cameraCooldownSec: number;
+  houseGuides: HouseGuideItem[];
 }
 
 export interface TetPhotoItem {
@@ -189,7 +252,8 @@ export function attachKaraokeServer(params: {
       wifiPassword: '',
       wifiEncryption: 'WPA',
       cameraGreetingEnabled: true,
-      cameraCooldownSec: 25
+      cameraCooldownSec: 25,
+      houseGuides: DEFAULT_HOUSE_GUIDES.map((g) => ({ ...g }))
     },
     wifiQrDataUrl: '',
     photos: [],
@@ -242,7 +306,19 @@ export function attachKaraokeServer(params: {
           wifiPassword: typeof parsed.tetConfig.wifiPassword === 'string' ? parsed.tetConfig.wifiPassword.slice(0, 64) : '',
           wifiEncryption: ['WPA', 'WEP', 'nopass'].includes(parsed.tetConfig.wifiEncryption) ? parsed.tetConfig.wifiEncryption : 'WPA',
           cameraGreetingEnabled: parsed.tetConfig.cameraGreetingEnabled !== false,
-          cameraCooldownSec: Math.min(180, Math.max(8, Number(parsed.tetConfig.cameraCooldownSec) || 25))
+          cameraCooldownSec: Math.min(180, Math.max(8, Number(parsed.tetConfig.cameraCooldownSec) || 25)),
+          houseGuides: Array.isArray(parsed.tetConfig.houseGuides) && parsed.tetConfig.houseGuides.length > 0
+            ? parsed.tetConfig.houseGuides
+                .filter((g: any) => g && typeof g.title === 'string' && typeof g.answer === 'string')
+                .slice(0, 20)
+                .map((g: any, idx: number) => ({
+                  id: typeof g.id === 'string' && g.id.trim() ? g.id.trim().slice(0, 40) : `guide-${idx}`,
+                  title: g.title.trim().slice(0, 60),
+                  icon: typeof g.icon === 'string' && g.icon.trim() ? g.icon.trim().slice(0, 8) : '📍',
+                  keywords: typeof g.keywords === 'string' ? g.keywords.slice(0, 180) : '',
+                  answer: g.answer.trim().slice(0, 320)
+                }))
+            : DEFAULT_HOUSE_GUIDES.map((g) => ({ ...g }))
         };
       }
       if (Array.isArray(parsed?.photos)) {
@@ -955,6 +1031,18 @@ export function attachKaraokeServer(params: {
     if (body.cameraCooldownSec !== undefined) {
       roomState.tetConfig.cameraCooldownSec = Math.min(180, Math.max(8, Number(body.cameraCooldownSec) || 25));
     }
+    if (Array.isArray(body.houseGuides)) {
+      roomState.tetConfig.houseGuides = body.houseGuides
+        .filter((g: any) => g && typeof g.title === 'string' && g.title.trim() && typeof g.answer === 'string' && g.answer.trim())
+        .slice(0, 20)
+        .map((g: any, idx: number) => ({
+          id: typeof g.id === 'string' && g.id.trim() ? g.id.trim().slice(0, 40) : `guide-${Date.now()}-${idx}`,
+          title: g.title.trim().slice(0, 60),
+          icon: typeof g.icon === 'string' && g.icon.trim() ? g.icon.trim().slice(0, 8) : '📍',
+          keywords: typeof g.keywords === 'string' ? g.keywords.slice(0, 180) : '',
+          answer: g.answer.trim().slice(0, 320)
+        }));
+    }
     await rebuildWifiQr();
     saveStore();
     broadcastState();
@@ -962,6 +1050,149 @@ export function attachKaraokeServer(params: {
       success: true,
       tetConfig: roomState.tetConfig,
       wifiQrDataUrl: roomState.wifiQrDataUrl,
+      state: roomState
+    });
+  });
+
+  // Siri Tết Voice / Text Concierge Assistant
+  app.post('/api/tet/ask', (req, res) => {
+    const rawQuestion = typeof req.body?.question === 'string' ? req.body.question.trim().slice(0, 200) : '';
+    const sender = typeof req.body?.sender === 'string' && req.body.sender.trim() ? req.body.sender.trim().slice(0, 32) : 'Quý Khách';
+    if (!rawQuestion) {
+      return res.status(400).json({ success: false, error: 'Vui lòng nhập hoặc nói câu hỏi.' });
+    }
+
+    const qNorm = normalizeVi(rawQuestion);
+    let intent: 'wifi' | 'guide' | 'action' | 'time' | 'chat' = 'chat';
+    let answer = '';
+    let matchedGuide: HouseGuideItem | null = null;
+    let action: string | null = null;
+    let wifi: { ssid: string; password: string; encryption: string } | null = null;
+
+    // 1. Wi-Fi Intent
+    if (
+      qNorm.includes('wifi') ||
+      qNorm.includes('wi fi') ||
+      qNorm.includes('mat khau') ||
+      qNorm.includes('password') ||
+      qNorm.includes('mang internet') ||
+      qNorm.includes('vao mang')
+    ) {
+      intent = 'wifi';
+      action = 'show_wifi';
+      const { wifiSsid, wifiPassword, wifiEncryption } = roomState.tetConfig;
+      if (wifiSsid.trim()) {
+        wifi = { ssid: wifiSsid, password: wifiPassword, encryption: wifiEncryption };
+        if (wifiEncryption === 'nopass') {
+          answer = `Wi-Fi nhà mình tên là "${wifiSsid}" và đang mở không cần mật khẩu ạ! Quý khách cũng có thể giơ Camera quét mã QR trên Sảnh TV để tự động kết nối nhé!`;
+        } else {
+          answer = `Tên Wi-Fi là "${wifiSsid}", mật khẩu là "${wifiPassword || '(trống)'}" ạ! Mời quý khách giơ Camera quét mã QR ngay trên TV cho nhanh khỏi cần gõ nha!`;
+        }
+      } else {
+        answer = 'Gia chủ chưa nhập tên Wi-Fi trong phần Cài Đặt ạ! Chủ nhà hãy bấm nút "Cài đặt Wi-Fi" trên TV hoặc trên điện thoại để tạo mã QR Wi-Fi cho cả nhà quét nhé!';
+      }
+    }
+
+    // 2. Custom House Guide Intent (best-match scoring so specific phrases like "vuon ga" beat generic "vuon")
+    if (!answer) {
+      const guides = roomState.tetConfig.houseGuides || DEFAULT_HOUSE_GUIDES;
+      let bestGuide: HouseGuideItem | null = null;
+      let bestScore = 0;
+      for (const guide of guides) {
+        const titleNorm = normalizeVi(guide.title);
+        const kws = (guide.keywords || '')
+          .split(',')
+          .map((k) => normalizeVi(k))
+          .filter(Boolean);
+        let score = 0;
+        if (titleNorm.length >= 3 && qNorm.includes(titleNorm)) {
+          score = Math.max(score, titleNorm.length + 10);
+        }
+        for (const kw of kws) {
+          if (kw.length >= 2 && qNorm.includes(kw)) {
+            score = Math.max(score, kw.length);
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestGuide = guide;
+        }
+      }
+      if (bestGuide) {
+        intent = 'guide';
+        matchedGuide = bestGuide;
+        answer = `${bestGuide.icon} ${bestGuide.title}: ${bestGuide.answer}`;
+      }
+    }
+
+    // 3. Action Intents (Karaoke, Bầu Cua, Camera, Lì xì, Giờ/Ngày)
+    if (!answer) {
+      if (qNorm.includes('karaoke') || qNorm.includes('hat ')) {
+        intent = 'action';
+        action = 'mode_karaoke';
+        roomState.tvMode = 'karaoke';
+        answer = 'Đã mở Sân Khấu Karaoke Tết rồi ạ! Mời quý khách quét mã QR chọn bài và ghi tên ca sĩ nhé!';
+        broadcastState();
+      } else if (qNorm.includes('bau cua')) {
+        intent = 'action';
+        action = 'mode_baucua';
+        roomState.tvMode = 'baucua';
+        answer = 'Mở bàn Bầu Cua Tôm Cá ngay đây ạ! Cả nhà mở điện thoại đặt Lộc Xu rồi mình xóc đĩa nha!';
+        broadcastState();
+      } else if (qNorm.includes('chup anh') || qNorm.includes('chup hinh') || qNorm.includes('camera') || qNorm.includes('cuoi len')) {
+        intent = 'action';
+        action = 'mode_camera';
+        roomState.tvMode = 'camera';
+        answer = 'Đã bật Camera Lễ Tân & Photobooth Tết! Cả nhà đứng vào khung hình tươi cười để chụp ảnh kỷ niệm nhé!';
+        broadcastState();
+      } else if (qNorm.includes('rut que') || qNorm.includes('hai loc') || qNorm.includes('xem que')) {
+        intent = 'action';
+        action = 'lucky_draw';
+        const fortune = LUCKY_LIXI_FORTUNES[Math.floor(Math.random() * LUCKY_LIXI_FORTUNES.length)];
+        const amountChoices = ['68.000đ Lộc Phát', '88.000đ Phát Tài', '99.000đ Đại Cát', '168.000đ Nhất Lộc Phát', '200.000đ Phú Quý'];
+        const amount = amountChoices[Math.floor(Math.random() * amountChoices.length)];
+        const drawPayload = { sender, fortune, amount, timestamp: Date.now() };
+        broadcast({ type: 'lucky_draw', draw: drawPayload });
+        answer = `🧧 ${sender} vừa rút được quẻ: ${fortune} (Gợi ý lì xì: ${amount})`;
+      } else if (qNorm.includes('may gio') || qNorm.includes('ngay may') || qNorm.includes('hom nay thu')) {
+        intent = 'time';
+        const now = new Date();
+        const tStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        const dStr = now.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+        answer = `Bây giờ là ${tStr}, ${dStr} ạ! Chúc ${sender} một ngày xuân thật vui vẻ và nhiều tài lộc!`;
+      } else {
+        intent = 'chat';
+        const currentSinger = roomState.currentSong
+          ? formatSingerDisplay(roomState.currentSong.singerName, roomState.currentSong.coSingerName)
+          : undefined;
+        answer = getBotChatReply(roomState.botConfig.personality, sender, rawQuestion, currentSinger);
+      }
+    }
+
+    const payload = {
+      type: 'assistant_reply',
+      question: rawQuestion,
+      sender,
+      answer,
+      intent,
+      matchedGuide,
+      action,
+      wifi,
+      speak: roomState.botConfig.voiceEnabled,
+      timestamp: Date.now()
+    };
+
+    broadcast(payload);
+    emitBotMessage(answer, intent === 'action' ? 'lucky' : 'chat', false);
+
+    return res.json({
+      success: true,
+      question: rawQuestion,
+      answer,
+      intent,
+      matchedGuide,
+      action,
+      wifi,
       state: roomState
     });
   });

@@ -80,6 +80,29 @@ export default function KaraokeRemoteApp() {
   const [wifiPassInput, setWifiPassInput] = useState<string>('');
   const [familyNameInput, setFamilyNameInput] = useState<string>('');
   const [wifiFormInit, setWifiFormInit] = useState<boolean>(false);
+  const [siriQuestion, setSiriQuestion] = useState<string>('');
+  const [siriAnswer, setSiriAnswer] = useState<string>('');
+  const [siriLoading, setSiriLoading] = useState<boolean>(false);
+
+  const askSiri = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setSiriLoading(true);
+    try {
+      const r = await fetch('/api/tet/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: trimmed, sender: myName.trim() || 'Khách' })
+      });
+      const d = await r.json();
+      if (d?.answer) {
+        setSiriAnswer(d.answer);
+        showToast('🎙️ Bé Lân 3D đang trả lời trên TV!');
+      }
+    } finally {
+      setSiriLoading(false);
+    }
+  };
 
   // Guest identity & song singer assignment
   const [myName, setMyName] = useState<string>(() => {
@@ -787,6 +810,60 @@ export default function KaraokeRemoteApp() {
 
         {activeTab === 'bot' && (
           <div className="space-y-4">
+            {/* Siri Tết Q&A Card (Triggers 3D Bé Lân on TV!) */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-[#132f25] to-[#1a0a0e] border border-emerald-400/40 space-y-2.5">
+              <div className="text-xs font-mono uppercase tracking-wider text-emerald-300 font-bold">
+                🎙️ HỎI TRỢ LÝ 3D SIRI TẾT (TRẢ LỜI TRÊN TV)
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  askSiri(siriQuestion);
+                  setSiriQuestion('');
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={siriQuestion}
+                  onChange={(e) => setSiriQuestion(e.target.value)}
+                  placeholder='VD: Đường ra ao tôm? Mật khẩu Wi-Fi?'
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#0d0507] border border-emerald-400/30 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={siriLoading}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 text-[#052016] text-xs font-extrabold disabled:opacity-50"
+                >
+                  {siriLoading ? '...' : 'Hỏi'}
+                </button>
+              </form>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => askSiri('Mật khẩu Wi-Fi là gì?')}
+                  className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-[11px] font-bold text-emerald-100"
+                >
+                  📶 Wi-Fi
+                </button>
+                {(room?.tetConfig?.houseGuides || []).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => askSiri(g.title)}
+                    className="px-2.5 py-1 rounded-full bg-white/10 border border-[#D4AF37]/30 text-[11px] font-bold text-[#FAF5EB]"
+                  >
+                    {g.icon} {g.title}
+                  </button>
+                ))}
+              </div>
+              {siriAnswer && (
+                <div className="p-2.5 rounded-xl bg-black/45 border border-emerald-400/30 text-xs text-emerald-100 leading-relaxed">
+                  {siriAnswer}
+                </div>
+              )}
+            </div>
+
             {/* Lucky Draw + Quick Triggers */}
             <div className="p-4 rounded-2xl bg-gradient-to-br from-[#2a0e14] to-[#17080c] border border-[#D4AF37]/40 space-y-2.5">
               <div className="text-xs font-mono uppercase tracking-wider text-[#F3D06B] font-bold">
