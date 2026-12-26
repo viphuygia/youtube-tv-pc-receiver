@@ -10,8 +10,6 @@ coverage/
 # Cache & persistence
 .node-persist/
 .yt-cast-store.json
-.yt-karaoke-store.json
-.tet-photos/
 .antigravity/
 .vscode/
 

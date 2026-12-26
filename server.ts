@@ -10,7 +10,6 @@ import { randomUUID } from 'crypto';
 import { createRequire } from 'module';
 import QRCode from 'qrcode';
 import YouTubeCastReceiver, { Player, Constants } from 'yt-cast-receiver';
-import { attachKaraokeServer } from './karaoke-server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
 let cachedDialModule: any = null;
@@ -39,13 +38,13 @@ const __dirname = path.dirname(__filename);
 const app = express();
 
 // Handle body formats
-app.use(express.json({ limit: '6mb' }));
-app.use(express.urlencoded({ extended: true, limit: '6mb' }));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Enable CORS
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Location');
   res.header('Access-Control-Expose-Headers', 'Location');
   if (req.method === 'OPTIONS') {
@@ -55,7 +54,7 @@ app.use((req, res, next) => {
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = Number(process.env.PORT) || 8547;
 
@@ -94,36 +93,6 @@ function getLocalIpAddress(): string {
 
   return '127.0.0.1';
 }
-
-// Attach Tết Karaoke Scoring & Interactive Bot server (/api/karaoke/* & /ws/karaoke)
-const { karaokeWss } = attachKaraokeServer({
-  app,
-  baseDir: __dirname,
-  port: PORT,
-  getLocalIp: getLocalIpAddress,
-});
-
-// Single HTTP Upgrade router for both /ws (YouTube TV) and /ws/karaoke (Karaoke Party)
-server.on('upgrade', (request, socket, head) => {
-  let pathname = '';
-  try {
-    pathname = new URL(request.url || '/', 'http://localhost').pathname;
-  } catch {
-    socket.destroy();
-    return;
-  }
-  if (pathname === '/ws') {
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, request);
-    });
-  } else if (pathname === '/ws/karaoke') {
-    karaokeWss.handleUpgrade(request, socket, head, (ws) => {
-      karaokeWss.emit('connection', ws, request);
-    });
-  } else {
-    socket.destroy();
-  }
-});
 
 const TV_USER_AGENT = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager';
 const CDP_PORT = Number(process.env.CDP_PORT) || 9229;
@@ -3175,19 +3144,13 @@ async function startServer() {
     });
   } else {
     // Fallback siêu nhẹ cho bản clone/ZIP chưa có dist/: chuyển hướng trang chủ về /remote
-    app.get(['/karaoke', '/karaoke/remote'], (_req, res) => {
-      res.status(503).send(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Karaoke Tết — Cần Build Frontend</title><style>body{background:#120507;color:#fdf6e3;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{max-width:520px;background:#240c10;border:1px solid rgba(242,193,78,.4);border-radius:20px;padding:28px}code{background:rgba(255,255,255,.1);padding:3px 8px;border-radius:6px;color:#f2c14e}</style></head><body><div class="card"><h1>🧧 Karaoke Tết chưa build giao diện</h1><p>Hãy chạy <code>npm run build</code> hoặc mở <code>start-karaoke.bat</code> để tự động build giao diện phòng hát rồi tải lại trang.</p></div></body></html>`);
-    });
     app.get('/', (_req, res) => {
       res.redirect('/remote');
     });
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    const localIp = getLocalIpAddress();
-    console.log(`YouTube Cast Receiver running on http://${localIp}:${PORT} (Mode: ${LEGACY_LOUNGE_ENABLED ? 'Legacy Lounge' : 'Official YouTube TV + CDP'})`);
-    console.log(`[Karaoke Tết] Google TV / PC Stage: http://${localIp}:${PORT}/karaoke`);
-    console.log(`[Karaoke Tết] Guest Remote:         http://${localIp}:${PORT}/karaoke/remote`);
+    console.log(`YouTube Cast Receiver running on http://${getLocalIpAddress()}:${PORT} (Mode: ${LEGACY_LOUNGE_ENABLED ? 'Legacy Lounge' : 'Official YouTube TV + CDP'})`);
     setTimeout(() => {
       checkForUpdates().catch(() => {});
     }, 5000);

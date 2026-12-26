@@ -1301,16 +1301,6 @@
       showTopBar();
     });
 
-    const karaokeBtn = el('button', 'bar-btn', '🎤 Karaoke Tết');
-    karaokeBtn.type = 'button';
-    karaokeBtn.style.borderColor = 'rgba(242, 193, 78, 0.55)';
-    karaokeBtn.style.background = 'rgba(139, 14, 26, 0.78)';
-    karaokeBtn.style.color = '#fde68a';
-    karaokeBtn.addEventListener('click', () => {
-      const targetPort = state.port || 8547;
-      window.location.href = `http://127.0.0.1:${targetPort}/karaoke`;
-    });
-
     const displayBtn = el('button', 'bar-btn');
     displayBtn.type = 'button';
     const displayLabel = el('span', '', '🖥️ Màn hình 1');
@@ -1347,7 +1337,6 @@
       bridgeSend({ type: 'quit' });
     });
 
-    topBar.appendChild(karaokeBtn);
     topBar.appendChild(displayBtn);
     topBar.appendChild(qrBtn);
     topBar.appendChild(settingsBtn);
