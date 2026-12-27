@@ -526,6 +526,19 @@
     showTopBar();
   }
 
+  function addPairingPanel() {
+    const panel = el('div','pair-pin-panel');
+    const row = el('div','pair-pin-row');
+    row.appendChild(el('strong','','Ghép đôi iPhone'));
+    const button = el('button','btn-primary pair-pin-button','Tạo PIN');
+    button.type='button';
+    row.appendChild(button);
+    const output = el('div','pair-pin-output');
+    output.setAttribute('role','status');
+    panel.append(row,output,el('div','pair-pin-help','Nhập 6 số vào TV PC trên iPhone. Chỉ ghép đôi thiết bị bạn tin cậy.'));
+    ui.modalCard.appendChild(panel);
+  }
+
   function renderModal() {
     if (!mounted || !ui.modalBackdrop || !ui.modalCard) return;
     clearChildren(ui.modalCard);
@@ -572,8 +585,9 @@
     }
 
     if (state.activeModal === 'qr') {
-      ui.modalCard.appendChild(el('h2', 'modal-title', '📱 Điều Khiển Từ Xa & Mã TV'));
-      ui.modalCard.appendChild(el('p', 'modal-desc', 'Quét mã QR bằng Camera điện thoại để mở Remote Web điều chỉnh âm lượng, tua video hoặc ẩn TV ngay tức thì.'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '📱 QR Remote'));
+      addPairingPanel();
+      ui.modalCard.appendChild(el('p', 'modal-desc', 'Đã mở remote trên iPhone? Chỉ cần tạo PIN ở trên. Nếu chưa, hãy quét QR hoặc mở địa chỉ bên dưới.'));
 
       const qrBox = el('div', 'qr-wrap');
       if (state.qrDataUrl) {
@@ -598,7 +612,8 @@
     }
 
     if (state.activeModal === 'settings') {
-      ui.modalCard.appendChild(el('h2', 'modal-title', '⚙️ Tự Động Hóa & Âm Lượng = 0'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '⚙️ Cài đặt TV PC'));
+      addPairingPanel();
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Tự động thu nhỏ TV khi âm lượng giảm về 0% (sau 1.5s an toàn) và chạy ứng dụng/script Windows tùy chọn.'));
 
       const draft = {
@@ -754,7 +769,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.1 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.2 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1046,6 +1061,8 @@
       .modal-backdrop.open { display: flex; }
       .modal-card {
         position: relative;
+        max-height: calc(100vh - 40px);
+        overflow-y: auto;
         width: 100%;
         max-width: 540px;
         background: #0f1422;
@@ -1113,6 +1130,11 @@
         font-weight: 700;
       }
       .badge-active { background: #10b981; color: #022c22; }
+      .pair-pin-panel { background:#18263e; border:1px solid #354b6e; border-radius:16px; padding:14px; margin:14px 0; }
+      .pair-pin-row { display:flex; gap:10px; align-items:center; justify-content:space-between; font-size:17px; }
+      .pair-pin-panel .pair-pin-button { font-size:16px; min-height:46px; min-width:118px; }
+      .pair-pin-output { text-align:center; color:#8de8ca; font-size:15px; font-variant-numeric:tabular-nums; }
+      .pair-pin-help { color:#c4d2e7; font-size:13px; margin-top:8px; line-height:1.45; }
       .qr-wrap {
         display: flex;
         justify-content: center;
@@ -1546,15 +1568,16 @@
       if (Array.isArray(msg.displays)) state.displays = msg.displays;
       if (msg.selectedDisplay) state.selectedDisplay = msg.selectedDisplay;
       if (msg.automationSettings) state.automationSettings = msg.automationSettings;
+      const qrChanged = msg.qrDataUrl && msg.qrDataUrl !== state.qrDataUrl;
       if (msg.qrDataUrl) state.qrDataUrl = msg.qrDataUrl;
-        if (msg.remoteUrl) state.remoteUrl = msg.remoteUrl;
+      if (msg.remoteUrl) state.remoteUrl = msg.remoteUrl;
       if (msg.updateInfo) state.updateInfo = msg.updateInfo;
       if (typeof msg.isStandby === 'boolean') {
         state.isStandby = msg.isStandby;
         if (!msg.isStandby) state.isHiddenByZeroVol = false;
       }
       updateTopBarInfo();
-      if (state.activeModal && state.activeModal !== 'settings') renderModal();
+      if (state.activeModal && state.activeModal !== 'settings' && (state.activeModal !== 'qr' || qrChanged)) renderModal();
       return;
     }
 

@@ -770,6 +770,12 @@ async function pollCdpTargets() {
       cdpSend('Network.enable');
       cdpSend('Network.setUserAgentOverride', { userAgent: TV_USER_AGENT });
       cdpSend('Runtime.addBinding', { name: '__ytTvBridge' });
+      // PINs are personal. Keep them out of the page's JS context and stateSync.
+      cdpSend('Runtime.addBinding', { name: '__tvpcRequestPin', executionContextName:'TVPC-Pair' });
+      cdpSend('Page.addScriptToEvaluateOnNewDocument', {
+        worldName:'TVPC-Pair', runImmediately:true,
+        source:fs.readFileSync(path.join(__dirname,'public','tv-pair.js'),'utf8')
+      });
       if (bootstrapScript) {
         registerCdpNewDocumentScript(bootstrapScript);
         cdpSend('Runtime.evaluate', { expression: bootstrapScript, silent: true });
@@ -779,10 +785,26 @@ async function pollCdpTargets() {
       }, 250);
     });
 
+    const pinContexts = new Set<number>();
     ws.on('message', (raw: Buffer | string) => {
       try {
         const evt = JSON.parse(raw.toString());
-        if (evt.id && evt.id === cdpRegisterScriptMsgId && evt.result?.identifier) {
+        if (evt.method === 'Runtime.executionContextCreated' && evt.params?.context?.name === 'TVPC-Pair') {
+          pinContexts.add(evt.params.context.id);
+        } else if (evt.method === 'Runtime.executionContextDestroyed') {
+          pinContexts.delete(evt.params.executionContextId);
+        } else if (evt.method === 'Runtime.executionContextsCleared') {
+          pinContexts.clear();
+        } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__tvpcRequestPin') {
+          const contextId = evt.params.executionContextId;
+          if (cdpWs !== ws || !pinContexts.has(contextId)) return;
+          const reply = (text:string) => {
+            if (cdpWs === ws && pinContexts.has(contextId)) cdpSend('Runtime.evaluate',{
+              contextId, expression:`window.__tvpcShowPin(${JSON.stringify(text)})`, silent:true
+            });
+          };
+          reply(paired.issuePin(reply));
+        } else if (evt.id && evt.id === cdpRegisterScriptMsgId && evt.result?.identifier) {
           cdpNewDocScriptId = evt.result.identifier;
         } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
           const payload = JSON.parse(evt.params.payload || '{}');

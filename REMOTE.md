@@ -4,6 +4,8 @@ Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera v
 
 ## Cài lần đầu
 
+**Nếu bạn đang điều khiển PC bằng chính iPhone đó**, mở thanh công cụ trên màn hình YouTube TV, chọn **Cài đặt → Tạo PIN** hoặc **QR Remote → Tạo PIN**. Chuyển lại ứng dụng TV PC trên iPhone và nhập 6 số. Không cần quét QR nếu đã mở remote. Mỗi PIN dùng một lần trong 2 phút. Tạo mã mới sẽ thay mã trước. PIN này khác mã YouTube 12 số và mã bảo trì.
+
 1. Khởi động TV PC trên Windows bằng YouTubeTV.exe hoặc dùng lệnh `npm run host` để chỉ mở máy chủ. Khi máy chủ đã chạy, mở [Ghép đôi iPhone](http://localhost:8547/remote#pair) trên chính PC đó.
 2. Chọn **Thêm ứng dụng hoặc tập lệnh** và chọn tệp tin cậy trên máy. Có thể dùng EXE, CMD, BAT hoặc PS1. Nên thử trước bằng **Chạy ngay**. Nút **Gỡ** chỉ xóa mục khỏi danh sách.
 3. Trên TV mở **QR Remote**. Dùng iPhone cùng Wi-Fi quét mã và mở trong Safari. Chọn **Chia sẻ → Thêm vào Màn hình chính → Mở dưới dạng ứng dụng web → Thêm**. Nên giữ IP của PC cố định trên router.

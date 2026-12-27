@@ -102,14 +102,22 @@ export function installPcActions(app: Express, options: Options) {
       const data = load();
       const action = req.path;
       if (action === '/pair') {
-        if (!code || Date.now() >= expires || attempts >= 5) return fail(403, 'Hãy tạo mã mới trên PC.');
+        if (!code || Date.now() >= expires || attempts >= 5) return fail(403, 'Hãy tạo PIN mới trên TV hoặc PC.');
         attempts++;
-        if (req.body?.code !== code) return fail(403, 'Mã chưa đúng.');
+        if (req.body?.code !== code) {
+          if (attempts >= 5) {
+            code = '';
+            endPin('locked');
+            return fail(403,'Đã nhập sai 5 lần. Hãy tạo PIN mới.');
+          }
+          return fail(403, 'PIN chưa đúng.');
+        }
         code = '';
         const token = randomBytes(32).toString('hex');
         data.devices = [...data.devices.filter(d => d.expires > Date.now()).slice(-9),
           { key: hash(token), expires: Date.now() + 30 * 86400000 }];
         save(data);
+        endPin('paired');
         res.cookie('tvpc_session', token, {
           httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: 30 * 86400000
         });
@@ -167,13 +175,11 @@ export function installPcActions(app: Express, options: Options) {
       }
       if (!local && !['/list', '/run'].includes(action)) return fail(401, 'Cần quyền quản trị trên PC.');
       if (action === '/code') {
-        code = randomInt(100000, 1000000).toString();
-        attempts = 0;
-        expires = Date.now() + 120000;
-        return res.json({ code });
+        return res.json({ code: issuePin() });
       }
       if (action === '/revoke') {
         code = '';
+        endPin('revoked');
         data.devices = [];
         save(data);
       } else if (action === '/add') {
@@ -234,5 +240,24 @@ export function installPcActions(app: Express, options: Options) {
       return res.json({ ok: true });
     } catch { return fail(500, 'Không đọc hoặc lưu được cấu hình trên PC.'); }
   });
-  return paired;
+  let notify: ((reason:string)=>void) | undefined;
+  let expiration: NodeJS.Timeout | undefined;
+  function endPin(reason:string) {
+    clearTimeout(expiration);
+    const callback = notify;
+    notify = undefined;
+    callback?.(reason);
+  }
+  function issuePin(onEnd?: (reason:string)=>void) {
+    endPin('replaced');
+    notify = onEnd;
+    const previous = code;
+    do { code = randomInt(100000,1000000).toString(); } while (code === previous);
+    attempts = 0;
+    expires = Date.now()+120000;
+    expiration = setTimeout(() => { code=''; endPin('expired'); },120000);
+    expiration.unref();
+    return code;
+  }
+  return Object.assign(paired,{ issuePin });
 }

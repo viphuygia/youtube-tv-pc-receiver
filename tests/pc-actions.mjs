@@ -35,7 +35,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   const app = express();
   app.use(express.json());
   const calls = [];
-  installPcActions(app, {
+  const receiver = installPcActions(app, {
     setStartup:async mode=>mode,
     preferences:async()=>({startup:'off'}),
     config: path.join(dir, 'config.json'),
@@ -66,9 +66,22 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await post('code', {}, true, '', true)).statusCode,403);
   assert.equal((await post('list')).statusCode,401);
   assert.equal((await post('add', {}, true)).statusCode,200);
-  const {code} = await post('code', {}, true);
+  assert.equal((await post('code')).statusCode,401);
+  const ended=[];
+  const oldPin=receiver.issuePin(reason=>ended.push(reason));
+  const {code:localPin} = await post('code', {}, true);
+  assert.notEqual(localPin,oldPin);
+  assert.deepEqual(ended,['replaced']);
+  assert.equal((await post('pair',{code:oldPin})).statusCode,403);
+  const lockedPin=receiver.issuePin(reason=>ended.push(reason));
+  for(let i=0;i<5;i++) assert.equal((await post('pair',{code:'000000'})).statusCode,403);
+  assert.equal((await post('pair',{code:lockedPin})).statusCode,403);
+  assert.deepEqual(ended,['replaced','locked']);
+  const code=receiver.issuePin(reason=>ended.push(reason));
+  assert.match(code,/^[1-9]\d{5}$/);
   assert.equal((await post('pair',{code:'000000'})).statusCode,403);
   const paired = await post('pair',{code});
+  assert.deepEqual(ended,['replaced','locked','paired']);
   assert.equal(paired.token,undefined);
   assert.match(paired.cookie,/HttpOnly.*SameSite=Strict/);
   const token = paired.cookie.split(';')[0];

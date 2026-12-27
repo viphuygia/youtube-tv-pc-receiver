@@ -62,10 +62,13 @@
   <section id="pc" hidden>
     <div class="line"><h2>Máy tính</h2><button id="reload">Tải lại</button></div>
     <form id="pair" hidden>
-        <p>Trên PC, mở <strong id="localURL"></strong> rồi chọn <b>Ghép đôi iPhone → Tạo mã</b>.</p>
-      <label for="digits">Mã ghép đôi</label>
+      <p>Trên màn hình TV PC, chọn <b>⚙️ Cài đặt → Tạo PIN</b> hoặc <b>QR Remote → Tạo PIN</b>. Quay lại đây nhập 6 số trong 2 phút.</p>
+      <label for="digits">PIN ghép đôi TV PC</label>
       <input id="digits" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
       <button class="primary">Ghép đôi</button>
+      <details><summary>Không mở YouTube TV?</summary>
+        <p>Trên máy tính, mở <strong id="localURL"></strong> rồi chọn <b>Ghép đôi iPhone → Tạo mã</b>.</p>
+      </details>
     </form>
     <p id="notice" role="status"></p>
     <div id="workspace" hidden>
@@ -472,7 +475,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.5.1 · Điều khiển qua Wi-Fi
+    TV PC v1.5.2 · Điều khiển qua Wi-Fi
   </footer>
 
   <script>
