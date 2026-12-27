@@ -10,6 +10,7 @@ coverage/
 # Cache & persistence
 .node-persist/
 .yt-cast-store.json
+.yt-cast-store.json.tmp
 .remote-apps.json*
 .antigravity/
 .vscode/

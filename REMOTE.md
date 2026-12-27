@@ -12,6 +12,10 @@ Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera v
 
 ## Điều khiển
 
+Trong **Máy tính → Cài đặt**, chọn chế độ khi đăng nhập Windows rồi chọn **Lưu khởi động**. Từ iPhone, nhập mã bảo trì do PC tạo ở cùng mục. Chế độ **Chỉ chạy remote** giữ nguyên màn hình camera. Chế độ **Mở remote và YouTube TV** mở cả cửa sổ YouTube. Tắt tự khởi động trước khi chuyển thư mục hoặc xóa bản portable. Tùy chọn này áp dụng cho người dùng Windows hiện tại, sau khi đăng nhập.
+
+Tên Cast và các tùy chọn ẩn, bật, tạm dừng được lưu bằng **Lưu cài đặt TV**. Màn hình mới áp dụng ở lần bật TV sau. Điện thoại không thể nhập lệnh hoặc đường dẫn khởi động.
+
 - **YouTube TV** giữ các nút phát, âm lượng, truyền video và phụ đề. **Ẩn TV** và **Bật TV** dùng cơ chế thu nhỏ và khôi phục hiện có, bao gồm tự động hóa đã cài. Các nút này cần TV PC đang chạy.
 - **Máy tính → Chạy ngay** chạy tác vụ độc lập. Hai mục đầu sử dụng cấu hình có sẵn khi âm lượng về 0 và khi bật TV. Nút này không tự đổi trạng thái TV. Các mục bổ sung chạy với quyền của tài khoản đang chạy TV PC, không nhận tham số từ điện thoại.
 - **Terminal TV PC** nhận `help`, `status`, `hide`, `wake`, `list`, `run 3`, `logs`, `clear`. Gõ `list` trước để kiểm tra số thứ tự. Đây là terminal lệnh của ứng dụng, không có phiên PowerShell hay CMD tương tác.

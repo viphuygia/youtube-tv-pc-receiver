@@ -18,6 +18,8 @@ type Options = {
   automation: (trigger: 'wake' | 'zero_volume') => Promise<{ success: boolean }>;
   status: () => string;
   onChange?: () => void;
+  preferences?: (changes?: Record<string,unknown>) => Promise<unknown>;
+  setStartup?: (mode:'off'|'remote'|'tv') => Promise<string>;
 };
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 
@@ -142,6 +144,16 @@ export function installPcActions(app: Express, options: Options) {
           return res.json({ok:true});
         }
         try {
+          if (command==='startup' && options.setStartup) {
+            const {unlocked}=await manager.request('jobs',{},owner,local);
+            if (!unlocked) return fail(403,'Cần mã bảo trì để đổi chế độ khởi động.');
+            if (!['off','remote','tv'].includes(req.body?.mode)) return fail(400,'Chế độ không hợp lệ.');
+            return res.json({mode:await options.setStartup(req.body.mode)});
+          }
+          if ((command==='preferences' || command==='save-preferences') && options.preferences) {
+            const result = await options.preferences(command==='preferences' ? undefined : req.body);
+            return res.json(result);
+          }
           const result = command==='metrics' ? await metrics() :
             command==='inventory' ? await inventory() :
             command==='events' ? await events() :

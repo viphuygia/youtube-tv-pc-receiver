@@ -13,6 +13,7 @@ fs.writeFileSync(path.join(root,'release.json'),JSON.stringify({version}));
 const copy=(from,to=from)=>fs.cpSync(from,path.join(root,to),{recursive:true});
 for (const file of ['dist','public','bin/TvWindowManager.exe','LICENSE','REMOTE.md','CAMERA.md']) copy(file);
 copy(process.execPath,'node.exe');
+copy('YouTubeTV.exe');
 await build({entryPoints:['server.ts'],outfile:path.join(root,'server.mjs'),bundle:true,platform:'node',format:'esm',packages:'external'});
 // Copy the installed production dependency graph, preserving nested resolutions.
 const included=new Set();
@@ -41,7 +42,7 @@ const archive=path.resolve('dist-server','TV-PC-Windows-'+process.arch+'-v'+vers
 execFileSync('tar.exe',['-a','-cf',archive,'-C',stage,'TV-PC']);
 console.log(archive,Math.round(fs.statSync(archive).size/1048576)+' MiB');
 if (process.argv.includes('--installer')) {
-  for (const file of ['YouTubeTV.exe','resources/app.ico','stop.bat','tat-tv.bat']) copy(file);
+  for (const file of ['resources/app.ico','stop.bat','tat-tv.bat']) copy(file);
   const compiler=[process.env.ISCC_PATH,...[process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'Programs'),
     process.env['ProgramFiles(x86)'],process.env.ProgramFiles].filter(Boolean).map(p=>path.join(p,'Inno Setup 6','ISCC.exe'))]
     .find(p=>p && fs.existsSync(p));

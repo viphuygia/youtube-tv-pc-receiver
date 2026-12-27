@@ -9,6 +9,57 @@ window.agentView = (() => {
   const stamp = t => new Date(t).toLocaleString('vi-VN');
   let api, local, live=false, generation=0, busy=false, page='actions', drives=[], timer, unlocked=false;
   let packageRequest=0, jobTimer, selected='packages';
+  const switches=['collapseOnZeroVolume','pauseOnHide','restoreOnWake'];
+  let current;
+  function bootButton() {
+    $('applyBoot').disabled=!unlocked || $('bootMode').disabled || $('bootMode').value===current?.startup;
+  }
+  function fillSettings(state) {
+    current=state;
+    $('bootMode').value=state.startup;
+    $('bootMode').disabled=!['off','remote','tv'].includes(state.startup);
+    $('castName').value=state.name;
+    $('targetScreen').replaceChildren(...state.displays.map(d=>new Option(
+      'Màn hình '+d.id+(d.primary?' · Chính':'')+' · '+d.width+' × '+d.height,d.deviceName)));
+    $('targetScreen').value=state.display;
+    for(const key of switches) $(key).checked=state[key];
+    $('tvPreferences').hidden=false;
+    bootButton();
+  }
+  $('bootMode').onchange=()=>{ $('bootNote').textContent=''; bootButton(); };
+  $('applyBoot').onclick=async()=>{
+    const mode=$('bootMode').value;
+    if(!confirm('Lưu cho lần đăng nhập Windows tiếp theo?\n'+$('bootMode').selectedOptions[0].text))return;
+    $('applyBoot').disabled=true;
+    try {
+      const result=await call('startup',{mode});
+      current.startup=result.mode;
+      $('bootNote').textContent='Đã lưu. Máy tính không cần khởi động lại ngay.';
+    } catch(e) {
+      $('bootNote').textContent=error(e);
+      await jobs().catch(()=>{});
+    } finally { bootButton(); }
+  };
+  $('tvPreferences').onsubmit=async event=>{
+    event.preventDefault();
+    const changes={};
+    for(const key of switches) if($(key).checked!==current[key]) changes[key]=$(key).checked;
+    if($('castName').value!==current.name) changes.name=$('castName').value;
+    if($('targetScreen').value!==current.display) changes.display=$('targetScreen').value;
+    if(!Object.keys(changes).length) { $('tvNote').textContent='Không có thay đổi.'; return; }
+    const button=event.target.querySelector('button');
+    button.disabled=true;
+    $('tvNote').textContent='Đang lưu…';
+    try {
+      const state=await call('save-preferences',changes);
+      const draft=$('bootMode').value;
+      fillSettings(state);
+      $('bootMode').value=draft;
+      bootButton();
+      $('tvNote').textContent='Đã lưu cài đặt TV.';
+    } catch(e) { $('tvNote').textContent=error(e); }
+    finally { button.disabled=false; }
+  };
   let watched='', expected=0, screenCount=null, windows=[], lastInventory=0;
   try {
     watched=localStorage.getItem('camera.app')||'';
@@ -137,6 +188,7 @@ window.agentView = (() => {
     unlocked=result.unlocked;
     $('permitLocal').hidden=!local;
     $('permitPhone').hidden=local||unlocked;
+    bootButton();
     $('policy').textContent=unlocked?'Xác nhận từng gói. Trình cài đặt có thể yêu cầu quyền trên PC hoặc gián đoạn ứng dụng.':
       'Để thay đổi phần mềm, lấy mã tại Máy tính → Phần mềm trên PC. Bạn vẫn có thể xem và tìm kiếm.';
     $('jobLog').textContent=result.jobs.map(j=>stamp(j.time)+' · '+names[j.op]+' '+j.name+' · '+j.state).join('\n')||'Chưa thực hiện bảo trì trong phiên này.';
@@ -151,7 +203,7 @@ window.agentView = (() => {
       clearTimeout(timer);
       $('permitCode').textContent=d.code+' · Một lần trong 2 phút';
       timer=setTimeout(()=>$('permitCode').textContent='',120000);
-    } catch(e){$('jobStatus').textContent=error(e);}
+    } catch(e){$(page==='preferences'?'bootNote':'jobStatus').textContent=error(e);}
   };
   $('permitPhone').onsubmit=async event=>{
     event.preventDefault();
@@ -159,7 +211,8 @@ window.agentView = (() => {
       await call('unlock',{code:$('maintDigits').value});
       $('maintDigits').value='';
       await jobs();
-    } catch(e) { $('jobStatus').textContent=error(e); }
+      if(page==='preferences') $('bootNote').textContent='Đã mở quyền bảo trì trong 15 phút.';
+    } catch(e) { $(page==='preferences'?'bootNote':'jobStatus').textContent=error(e); }
   };
   function packageRow(it) {
     const row=tag('div',null,'package');
@@ -213,6 +266,18 @@ window.agentView = (() => {
       $(b.dataset.page).hidden=!on;
     }
     try {
+      if (page==='preferences'||page==='programs') {
+        $(page==='preferences'?'bootAccess':'programAccess').append($('permitLocal'),$('permitPhone'));
+      }
+      if (page==='preferences') {
+        $('bootNote').textContent='';
+        $('tvNote').textContent='';
+        $('bootMode').disabled=true;
+        $('applyBoot').disabled=true;
+        $('tvPreferences').hidden=true;
+        const [state]=await Promise.all([call('preferences'),jobs()]);
+        fillSettings(state);
+      }
       if (page==='stats'||page==='storage') await inventory();
       if (page==='programs') await Promise.all([jobs(),list(selected)]);
       if (page==='logs') {

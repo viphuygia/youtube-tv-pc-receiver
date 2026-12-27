@@ -1,5 +1,6 @@
 import express from 'express';
 import { installPcActions } from './pc-actions.ts';
+import { startup } from './startup.ts';
 import http from 'http';
 import https from 'node:https';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -38,6 +39,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+const windowsStartup = startup(__dirname);
 app.disable('x-powered-by');
 const isLoopback = (req: http.IncomingMessage) =>
   ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
@@ -66,6 +68,8 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 const paired = installPcActions(app, {
+  preferences: remotePreferences,
+  setStartup: windowsStartup.change,
   onChange: () => {
     for (const [ws, req] of remoteSockets) if (!paired(req)) ws.close(1008, 'Pair again');
   },
@@ -511,6 +515,51 @@ async function getAutomationSettingsObj() {
   const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
   const pauseOnHide = (await persistentStore.get('automation.pauseOnHide')) !== false;
   return { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
+}
+
+// This API intentionally omits Windows command strings and file paths.
+async function remotePreferences(changes?: Record<string, unknown>) {
+  const flags = ['collapseOnZeroVolume', 'restoreOnWake', 'pauseOnHide'] as const;
+  const displays = await detectDisplays();
+  if (changes !== undefined) {
+    if (!changes || Array.isArray(changes) || Object.keys(changes).some(k =>
+        !['name','display',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');
+    const values: Record<string, unknown> = {};
+    for (const flag of flags) {
+      if (!Object.hasOwn(changes,flag)) continue;
+      if (typeof changes[flag] !== 'boolean') throw Error('Giá trị bật/tắt không hợp lệ.');
+      values['automation.'+flag] = changes[flag];
+    }
+    let name = customDeviceName;
+    if (Object.hasOwn(changes,'name')) {
+      const input = changes.name;
+      if (typeof input!=='string' || input.length>60 || /[\x00-\x1f\x7f<>&"']/.test(input))
+        throw Error('Tên TV không hợp lệ. Dùng tối đa 60 ký tự.');
+      name = input.trim()===DEVICE_NAME ? '' : input.trim();
+      values['tv.customDeviceName'] = name;
+    }
+    if (Object.hasOwn(changes,'display')) {
+      const target = displays.find(d=>d.deviceName===changes.display);
+      if (!target) throw Error('Không tìm thấy màn hình. Hãy tải lại.');
+      values['tv.preferredDisplay'] = target.deviceName;
+    }
+    if (!Object.keys(values).length) throw Error('Chưa có thay đổi.');
+    persistentStore.saveSettings(values);
+    const previousName = getEffectiveDeviceName();
+    customDeviceName = name;
+    if (typeof changes.display==='string') preferredDisplayDeviceName=changes.display;
+    if (!LEGACY_LOUNGE_ENABLED && getEffectiveDeviceName() !== previousName) {
+      await stopHybridDialServer();
+      await startHybridDialServer();
+    }
+    await pushCdpStateSync();
+  }
+  const settings = await getAutomationSettingsObj();
+  return {
+    name:getEffectiveDeviceName(), display:(await getTargetDisplay())?.deviceName, displays,
+    ...Object.fromEntries(flags.map(key=>[key,settings[key]])),
+    startup:await windowsStartup.read()
+  };
 }
 
 async function pushCdpStateSync() {
@@ -1066,6 +1115,13 @@ const STORE_FILE = path.resolve(__dirname, '.yt-cast-store.json');
 
 class PersistentDataStore {
   map = new Map<string, any>();
+  saveSettings(values: Record<string, unknown>) {
+    const next = {...Object.fromEntries(this.map), ...values};
+    const temp = STORE_FILE+'.tmp';
+    fs.writeFileSync(temp,JSON.stringify(next,null,2),'utf8');
+    fs.renameSync(temp,STORE_FILE);
+    for (const [key,value] of Object.entries(values)) this.map.set(key,value);
+  }
   constructor() {
     try {
       if (fs.existsSync(STORE_FILE)) {

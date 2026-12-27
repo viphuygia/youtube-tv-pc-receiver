@@ -27,10 +27,13 @@ namespace YouTubeTVReceiver
             string tempProfile = Path.Combine(Path.GetTempPath(), "YouTubeTV_Profile");
 
             bool skipKill = false;
+            bool remoteOnly = false;
             if (args != null)
             {
                 foreach (string a in args)
                 {
+                    if (string.Equals(a, "--remote-only", StringComparison.OrdinalIgnoreCase))
+                        remoteOnly = true;
                     if (string.Equals(a, "--skip-kill", StringComparison.OrdinalIgnoreCase))
                     {
                         skipKill = true;
@@ -39,7 +42,11 @@ namespace YouTubeTVReceiver
             }
 
             // 0. Dọn dẹp triệt để mọi phiên cũ (Full Restart) để tránh kẹt process hoặc trắng màn hình do cache cũ
-            if (!skipKill)
+            if (remoteOnly)
+            {
+                if (IsServerReady()) return;
+            }
+            else if (!skipKill)
             {
                 KillExistingSessions(appDir, tempProfile);
             }
@@ -204,6 +211,8 @@ namespace YouTubeTVReceiver
                     return;
                 }
             }
+
+            if (remoteOnly) return;
 
             // 3. Get display flags from server
             string displayFlags = "";

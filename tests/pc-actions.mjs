@@ -7,6 +7,26 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { installPcActions } from '../pc-actions.ts';
+import { startup } from '../startup.ts';
+
+test('startup has fixed launcher modes and protects another installation', {skip:process.platform!=='win32'}, async()=>{
+  let value='';
+  const s=startup(process.cwd(), async(previous,next)=>{
+    if(next!==undefined){assert.equal(previous,value);value=next;}
+    return value;
+  });
+  assert.equal(await s.read(),'off');
+  await s.change('remote');
+  assert.equal(value,'"'+path.join(process.cwd(),'YouTubeTV.exe')+'" --remote-only');
+  await s.change('tv');
+  assert.equal(value,'"'+path.join(process.cwd(),'YouTubeTV.exe')+'"');
+  await s.change('off');
+  assert.equal(value,'');
+  await assert.rejects(s.change('custom'));
+  value='"D:\\Other\\YouTubeTV.exe"';
+  assert.equal(await s.read(),'other');
+  await assert.rejects(s.change('off'));
+});
 
 test('PC registration, pairing, fixed tasks and revocation', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tvpc-'));
@@ -16,6 +36,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   app.use(express.json());
   const calls = [];
   installPcActions(app, {
+    setStartup:async mode=>mode,
+    preferences:async()=>({startup:'off'}),
     config: path.join(dir, 'config.json'),
     pick: async () => ({path:file}),
     settings: async () => ({ onWake:'configured', onZeroVolume:'' }),
@@ -54,6 +76,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   const phone = (action, body) => post(action, body, false, token);
   assert.equal((await post('agent/metrics')).statusCode,401);
   assert.equal((await phone('agent/jobs')).unlocked,false);
+  assert.equal((await phone('agent/preferences')).startup,'off');
+  assert.equal((await phone('agent/startup',{mode:'remote'})).statusCode,403);
   assert.equal((await phone('agent/execute',{key:'bogus'})).statusCode,400);
   assert.equal((await phone('agent/authorize')).statusCode,400);
   const maintenance = await post('agent/authorize',{},true);
@@ -61,6 +85,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,200);
   assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,403);
   assert.equal((await phone('agent/jobs')).unlocked,true);
+  assert.equal((await phone('agent/startup',{mode:'custom'})).statusCode,400);
+  assert.equal((await phone('agent/startup',{mode:'remote'})).mode,'remote');
   for (const a of ['code','revoke','add','remove']) assert.equal((await phone(a)).statusCode,401);
   const {tasks} = await phone('list');
   assert.equal(tasks.length,3);

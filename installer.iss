@@ -2,7 +2,7 @@
 ; Produces a standalone, single-file setup executable
 
 #define MyAppName "YouTube TV Receiver"
-#define MyAppVersion "1.5.0"
+#define MyAppVersion "1.5.1"
 #ifndef PackageDir
 #define PackageDir "build-staging"
 #endif
@@ -47,7 +47,7 @@ Name: "{autoprograms}\Stop YouTube TV (Tat TV)"; Filename: "{app}\stop.bat"; Ico
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\app.ico"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "YouTubeTVReceiver"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "YouTubeTVReceiver"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue createvalueifdoesntexist; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

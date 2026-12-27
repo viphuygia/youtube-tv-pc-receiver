@@ -80,7 +80,34 @@
           <button data-page="storage">Ổ đĩa</button>
           <button data-page="programs">Phần mềm</button>
           <button data-page="logs">Nhật ký</button>
+            <button data-page="preferences">Cài đặt</button>
         </nav>
+          <section id="preferences" hidden>
+            <h3>Khởi động cùng Windows</h3>
+            <label>Khi đăng nhập tài khoản này
+              <select id="bootMode" disabled>
+                <option value="off">Không tự mở</option>
+                <option value="remote">Chỉ chạy remote</option>
+                <option value="tv">Mở remote và YouTube TV</option>
+                <option value="other" disabled>Bản TV PC khác đang được đăng ký</option>
+                <option value="unavailable" disabled>Không đọc được cài đặt</option>
+              </select>
+            </label>
+            <small>Chọn “Chỉ chạy remote” để giữ nguyên màn hình camera khi đăng nhập.</small>
+            <div id="bootAccess"></div>
+            <button id="applyBoot" disabled>Lưu khởi động</button>
+            <div id="bootNote" role="status"></div>
+            <h3>YouTube TV</h3>
+            <form id="tvPreferences" hidden>
+              <label>Tên hiển thị khi Cast<input id="castName" maxlength="60" placeholder="Tên mặc định"></label>
+              <label>Màn hình cho lần bật TV sau<select id="targetScreen"></select></label>
+              <label class="switchRow">Ẩn TV khi tắt tiếng hoặc âm lượng về 0<input id="collapseOnZeroVolume" type="checkbox" role="switch"></label>
+              <label class="switchRow">Tạm dừng video khi ẩn TV<input id="pauseOnHide" type="checkbox" role="switch"></label>
+              <label class="switchRow">Hiện lại cửa sổ khi bật TV<input id="restoreOnWake" type="checkbox" role="switch"></label>
+              <button class="primary">Lưu cài đặt TV</button>
+            </form>
+            <div id="tvNote" role="status"></div>
+          </section>
         <section id="stats" hidden>
           <h3>Camera và màn hình</h3>
           <div id="displays"></div>
@@ -111,15 +138,15 @@
           <div id="appSizes"></div>
         </section>
         <section id="programs" hidden>
-          <div id="permitLocal" hidden>
+          <div id="programAccess"><div id="permitLocal" hidden>
             <button id="permit">Tạo mã bảo trì cho iPhone</button>
             <output id="permitCode"></output>
           </div>
           <form id="permitPhone" hidden>
-            <label>Mã bảo trì từ PC<input inputmode="numeric" id="maintDigits" required maxlength="6" pattern="[0-9]{6}" placeholder="6 chữ số"></label>
+              <label>Lấy mã bảo trì trong Cài đặt trên PC<input inputmode="numeric" id="maintDigits" required maxlength="6" pattern="[0-9]{6}" placeholder="6 chữ số"></label>
             <button>Mở quyền 15 phút</button>
           </form>
-          <small id="policy"></small>
+          </div><small id="policy"></small>
           <div id="jobStatus" role="status"></div>
           <div class="line"><button id="installed">Đã cài</button><button id="upgrades">Cập nhật</button><button id="patches">Windows Update</button></div>
           <form id="lookup" class="line"><input id="findApp" aria-label="Tên ứng dụng" placeholder="Tìm trên WinGet" required minlength="2" maxlength="60"><button>Tìm</button></form>
@@ -445,7 +472,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.5.0 · Điều khiển qua Wi-Fi
+    TV PC v1.5.1 · Điều khiển qua Wi-Fi
   </footer>
 
   <script>
