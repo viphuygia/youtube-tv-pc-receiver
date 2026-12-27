@@ -368,7 +368,7 @@
       ui.osdSub.className = 'osd-sub warn';
       ui.osdCountdownTrack.classList.remove('active');
     } else if (isZeroOrMute) {
-      ui.osdSub.textContent = state.automationSettings.collapseOnZeroVolume ? 'Chế độ ẩn TV' : 'Đã tắt tiếng';
+      ui.osdSub.textContent = vol === 0 && state.automationSettings.collapseOnZeroVolume ? 'Chế độ ẩn TV' : 'Đã tắt tiếng';
       ui.osdSub.className = 'osd-sub danger';
       ui.osdCountdownTrack.classList.remove('active');
     } else {
@@ -417,7 +417,7 @@
         zeroHideRaf = null;
       }
       state.isHiddenByZeroVol = true;
-      bridgeSend({ type: 'volume_zero', volume: 0, muted: true });
+      bridgeSend({ type: 'volume_zero', volume: 0, muted: false });
       if (ui.osd) ui.osd.classList.remove('visible');
     }, DURATION);
 
@@ -444,6 +444,7 @@
     state.volume = vol;
     state.muted = muted;
 
+    if (vol > 0 && muted) cancelZeroVolumeHide(false);
     if (!muted && vol > 0) {
       state.hasSeenNonZeroVolume = true;
       state.lastNonZeroVolume = vol;
@@ -482,14 +483,14 @@
     }
     state.hasInitializedMediaState = true;
 
-    const isZeroOrMute = muted || vol === 0;
+    const atZero = vol === 0 && !muted;
     const onWatchPage = window.location.hash.includes('/watch');
     const pastCooldown = Date.now() > state.wakeCooldownUntil;
     const pastTransition = Date.now() - state.lastVideoChangeAt > 2000;
-    const transitionedToZero = (!prevMuted && prevVol > 0) && isZeroOrMute;
+    const transitionedToZero = prevVol > 0 && atZero;
     const canPassiveHide = onWatchPage && pastCooldown && pastTransition && transitionedToZero;
 
-    if (isZeroOrMute && (isExplicitCommand || canPassiveHide)) {
+    if (atZero && (isExplicitCommand || canPassiveHide)) {
       if (!state.isHiddenByZeroVol && state.automationSettings.collapseOnZeroVolume) {
         startZeroVolumeGracePeriod();
       }
@@ -693,7 +694,7 @@
 
       // Zero volume section
       const sec1 = el('div', 'settings-sec');
-      sec1.appendChild(el('label', 'field-label', '🔇 Khi âm lượng về 0% hoặc Tắt tiếng:'));
+      sec1.appendChild(el('label', 'field-label', 'Khi kéo âm lượng về 0% (ẩn TV)'));
       const row1 = el('div', 'input-row');
       const inputZero = document.createElement('input');
       inputZero.type = 'text';
@@ -809,7 +810,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.3 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.4 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1561,7 +1562,7 @@
     document.addEventListener('pause', reportVideoMetadata, true);
   }
 
-  function reportVideoMetadata() {
+  function reportVideoMetadata(force = false) {
     const vid = getActiveMedia();
     const mp = getMoviePlayer();
     let videoId = '';
@@ -1582,9 +1583,9 @@
     }
 
     const metaKey = `${videoId}|${title}|${isPlaying}`;
-    if (metaKey !== lastReportedMetaKey) {
+    if (force || metaKey !== lastReportedMetaKey) {
       lastReportedMetaKey = metaKey;
-      bridgeSend({ type: 'video_meta', videoId, title, isPlaying });
+      bridgeSend({ type: 'video_meta', videoId, title, isPlaying, position:vid?.currentTime });
     }
   }
 
@@ -1735,6 +1736,17 @@
         const targetVol = !nextMuted && cur.volume === 0 ? state.automationSettings.defaultVolume : cur.volume;
         applyAudioToPlayer(targetVol, nextMuted);
         handleObservedVolume(targetVol, nextMuted, true);
+      } else if (msg.action === 'requestSync') {
+        reportVideoMetadata(true);
+      } else if (msg.action === 'setQuality') {
+        const q = msg.value;
+        if (['auto','large','hd720','hd1080','highres'].includes(q)) {
+          mp?.setPlaybackQualityRange?.(q,q);
+          mp?.setPlaybackQuality?.(q);
+        }
+      } else if (msg.action === 'setSubtitles') {
+        if (msg.enabled) mp?.loadModule?.('captions');
+        mp?.setOption?.('captions','track',msg.enabled ? {languageCode:msg.lang} : {});
       } else if (msg.action === 'play') {
         if (vid) vid.play().catch(() => {});
       } else if (msg.action === 'pause') {

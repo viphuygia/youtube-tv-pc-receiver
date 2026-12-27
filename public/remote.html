@@ -86,6 +86,12 @@
             <button data-page="preferences">Cài đặt</button>
         </nav>
           <section id="preferences" hidden>
+            <h3>Cập nhật TV PC · v1.5.4</h3>
+            <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
+            <div id="updateTVNote" role="status"></div>
+            <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
+            <button id="applyTV" class="primary" hidden>Cập nhật và mở lại TV</button>
+            <div id="bootAccess"></div>
             <h3>Khởi động cùng Windows</h3>
             <label>Khi đăng nhập tài khoản này
               <select id="bootMode" disabled>
@@ -97,7 +103,6 @@
               </select>
             </label>
             <small>Chọn “Chỉ chạy remote” để giữ nguyên màn hình camera khi đăng nhập.</small>
-            <div id="bootAccess"></div>
             <button id="applyBoot" disabled>Lưu khởi động</button>
             <div id="bootNote" role="status"></div>
             <h3>YouTube TV</h3>
@@ -107,7 +112,7 @@
               </label>
               <label>Tên hiển thị khi Cast<input id="castName" maxlength="60" placeholder="Tên mặc định"></label>
               <label>Màn hình cho lần bật TV sau<select id="targetScreen"></select></label>
-              <label class="switchRow">Ẩn TV khi tắt tiếng hoặc âm lượng về 0<input id="collapseOnZeroVolume" type="checkbox" role="switch"></label>
+              <label class="switchRow">Ẩn TV khi kéo âm lượng về 0%<input id="collapseOnZeroVolume" type="checkbox" role="switch"></label>
               <label class="switchRow">Tạm dừng video khi ẩn TV<input id="pauseOnHide" type="checkbox" role="switch"></label>
               <label class="switchRow">Hiện lại cửa sổ khi bật TV<input id="restoreOnWake" type="checkbox" role="switch"></label>
               <button class="primary">Lưu cài đặt TV</button>
@@ -491,7 +496,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.5.3 · Điều khiển qua Wi-Fi
+    TV PC v1.5.4 · Điều khiển qua Wi-Fi
   </footer>
 
   <script>
@@ -595,6 +600,12 @@
               updateStandbyUi(false);
               updatePlayingInfo(data.video);
             }
+            if (data.preferredQuality || data.action==='setQuality') {
+              const q=data.preferredQuality||data.value;
+              byId('quality-display').textContent=({highres:'4K',hd1080:'1080p',hd720:'720p',large:'480p',auto:'Auto'})[q]||q;
+            }
+            if (typeof data.subtitlesEnabled==='boolean' || data.action==='setSubtitles')
+              showSubtitles(data.subtitlesEnabled??data.enabled, data.subtitlesLang||data.lang||'vi');
             if (typeof data.volume === 'number') {
               currentVolume = data.volume;
               document.getElementById('volume-slider').value = currentVolume;
@@ -638,9 +649,13 @@
     }
 
     function sendControl(action, value) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'control', action, value, offset: value }));
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        byId('actionError').textContent='Remote mất kết nối. Hãy thử lại sau khi kết nối.';
+        syncStatus();
+        return;
       }
+      byId('actionError').textContent='';
+      ws.send(JSON.stringify({ type:'control', action, value, offset:value }));
       if (navigator.vibrate) navigator.vibrate(25);
     }
 
@@ -650,12 +665,15 @@
       sendControl('setQuality', q);
     }
 
-    function setSubtitles(enabled, lang) {
+    function showSubtitles(enabled, lang) {
       const el = document.getElementById('subtitles-display');
       if (el) {
         el.textContent = enabled ? ('Bật (' + lang.toUpperCase() + ')') : 'Đã tắt';
         el.className = enabled ? 'font-mono text-emerald-400 font-bold text-[11px]' : 'font-mono text-red-400 font-bold text-[11px]';
       }
+    }
+    function setSubtitles(enabled,lang) {
+      showSubtitles(enabled,lang);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'control', action: 'setSubtitles', enabled, lang }));
       }
@@ -691,7 +709,7 @@
       currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
       document.getElementById('volume-slider').value = currentVolume;
       document.getElementById('volume-display').textContent = currentVolume + '%';
-      if (isMuted && delta > 0) {
+      if (isMuted) {
         isMuted = false;
         updateMuteUi();
       }
@@ -701,7 +719,7 @@
     function onVolumeSliderChange(val) {
       currentVolume = Number(val);
       document.getElementById('volume-display').textContent = currentVolume + '%';
-      if (isMuted && currentVolume > 0) {
+      if (isMuted) {
         isMuted = false;
         updateMuteUi();
       }
@@ -718,13 +736,20 @@
       sendControl('toggleFullscreen');
     }
 
-    function castVideo(videoId, title) {
-      fetch('/api/cast', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoId, title })
-      });
-      if (navigator.vibrate) navigator.vibrate(40);
+    async function castVideo(videoId, title) {
+      errorBox.textContent='';
+      try {
+        const response=await fetch('/api/cast', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({videoId,title}), signal:AbortSignal.timeout(15000)
+        });
+        if (!response.ok || !(await response.json()).success) throw Error();
+        if (navigator.vibrate) navigator.vibrate(40);
+        return true;
+      } catch {
+        errorBox.textContent='PC chưa xác nhận phát video. Kiểm tra kết nối rồi thử lại.';
+        return false;
+      }
     }
 
     function extractVideoId(input) {
@@ -732,14 +757,14 @@
       return match ? match[1] : (input.length === 11 ? input : null);
     }
 
-    function castInputVideo() {
+    async function castInputVideo() {
       const input = document.getElementById('url-input').value.trim();
       if (!input) return;
 
       const vid = extractVideoId(input);
       if (vid) {
-        castVideo(vid, 'Cast từ iPhone Remote');
-        document.getElementById('url-input').value = '';
+        if (await castVideo(vid, 'Cast từ iPhone Remote') && byId('url-input').value.trim()===input)
+          byId('url-input').value = '';
       } else {
         alert('Vui lòng dán link video YouTube hợp lệ hoặc ID 11 ký tự!');
       }

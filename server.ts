@@ -69,6 +69,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 const paired = installPcActions(app, {
   preferences: remotePreferences,
+  update: remoteUpdate,
   setStartup: windowsStartup.change,
   onChange: () => {
     for (const [ws, req] of remoteSockets) if (!paired(req)) ws.close(1008, 'Pair again');
@@ -457,6 +458,7 @@ let cdpTargetId = '';
 let cdpConnecting = false;
 let cdpPollerTimer: NodeJS.Timeout | null = null;
 let cdpNewDocScriptId = '';
+let fullscreenRequest = 0;
 let cdpRegisterScriptMsgId = 0;
 
 function loadTvOverlayScript(): string {
@@ -619,6 +621,7 @@ async function handleTvOverlayMessage(msg: any) {
         client.send(JSON.stringify({
           type: 'control',
           action: isVolumeMuted ? 'mute' : 'setVolume',
+          volume: currentVolumeLevel, isMuted: isVolumeMuted,
           value: currentVolumeLevel
         }));
       }
@@ -628,8 +631,8 @@ async function handleTvOverlayMessage(msg: any) {
 
   if (msg.type === 'volume_zero') {
     currentVolumeLevel = 0;
-    isVolumeMuted = true;
-    await handleVolumeAutomation(0, true, 'YouTube TV Volume 0');
+    isVolumeMuted = false;
+    await handleVolumeAutomation(0, false, 'YouTube TV Volume 0');
     return;
   }
 
@@ -645,6 +648,10 @@ async function handleTvOverlayMessage(msg: any) {
   }
 
   if (msg.type === 'video_meta') {
+    if (Number.isFinite(msg.position)) {
+      currentPositionSeconds = Math.max(0,msg.position);
+      positionLastUpdated = Date.now();
+    }
     if (msg.videoId) currentVideo.videoId = msg.videoId;
     if (msg.title) currentVideo.title = msg.title;
     if (typeof msg.isPlaying === 'boolean') {
@@ -817,6 +824,11 @@ async function pollCdpTargets() {
             });
           };
           reply(paired.issuePin(reply));
+        } else if (evt.id && evt.id === fullscreenRequest && evt.result?.bounds) {
+          const {windowId,bounds} = evt.result;
+          cdpSend('Browser.setWindowBounds',{windowId,bounds:{
+            windowState:bounds.windowState==='fullscreen'?'normal':'fullscreen'
+          }});
         } else if (evt.id && evt.id === cdpRegisterScriptMsgId && evt.result?.identifier) {
           cdpNewDocScriptId = evt.result.identifier;
         } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
@@ -967,12 +979,13 @@ async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: 
 }
 
 async function handleVolumeAutomation(level: number, muted: boolean, reason: string) {
-  if (muted || level === 0) {
-    console.log(`[Volume Automation] Âm lượng về 0 hoặc Mute -> Tự động hóa (${reason})`);
+  if (muted) return;
+  if (level === 0) {
+    console.log(`[Volume Automation] Âm lượng về 0 -> Tự động hóa (${reason})`);
     const collapseSetting = await persistentStore.get('automation.collapseOnZeroVolume');
     const shouldCollapse = collapseSetting !== false; // Mặc định là true
     if (shouldCollapse) {
-      await enterStandbyMode(`Âm lượng = 0 / Mute [${reason}]`);
+      await enterStandbyMode(`Âm lượng = 0 [${reason}]`);
     } else {
       // Dù không khép TV thì vẫn kích hoạt custom action
       await runCustomAutomation('zero_volume');
@@ -2133,6 +2146,7 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
       }
 
       if (data.type === 'control') {
+        const relativeSeek = data.action==='seekRelative' && typeof data.value==='number' ? data.value : null;
         const hasCdpOverlay = !LEGACY_LOUNGE_ENABLED && Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN);
         if (data.action === 'setVolume' && typeof data.value === 'number') {
           currentVolumeLevel = Math.max(0, Math.min(100, Math.round(data.value)));
@@ -2143,12 +2157,8 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
           }
         } else if (data.action === 'mute') {
           isVolumeMuted = true;
-          if (!hasCdpOverlay) {
-            handleVolumeAutomation(currentVolumeLevel, true, 'Remote WebSocket');
-          }
         } else if (data.action === 'unMute') {
           isVolumeMuted = false;
-          handleVolumeAutomation(currentVolumeLevel, false, 'Remote WebSocket');
         } else if (data.action === 'seekRelative' && typeof data.value === 'number') {
           let basePos = currentPositionSeconds;
           if (isVideoPlaying && Date.now() - lastSeekTimestamp > 1200) {
@@ -2182,6 +2192,7 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
             schedulePostLoadResyncs(currentVideo.videoId);
           }
         } else if (data.action === 'resync') {
+          sendToTvOverlay({type:'control',action:'requestSync'});
           broadcastControl({ action: 'requestSync' });
           setTimeout(() => {
             forceLoungeTimelineResync('Manual / Remote Resync').catch(() => {});
@@ -2212,9 +2223,20 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
           console.log(`[Player Settings] Chuyển đổi phụ đề: ${subtitlesEnabled ? `BẬT (${subtitlesLang})` : 'TẮT'}`);
         }
 
+        if (hasCdpOverlay && data.action==='toggleFullscreen') {
+          fullscreenRequest=cdpSend('Browser.getWindowForTarget',{targetId:cdpTargetId});
+        }
+        if (hasCdpOverlay && data.action==='setSubtitles') {
+          sendToTvOverlay({type:'control', action:'setSubtitles', enabled:subtitlesEnabled, lang:subtitlesLang});
+        }
+        if (['setVolume','mute','unMute'].includes(data.action)) {
+          data.volume=currentVolumeLevel;
+          data.isMuted=isVolumeMuted;
+        }
         // Forward control commands to TV screen, CDP overlay & remotes
-        if (['setVolume', 'volumeUp', 'volumeDown', 'mute', 'unMute', 'toggleMute', 'play', 'pause', 'togglePlay', 'seekRelative', 'seekTo'].includes(data.action)) {
-          sendToTvOverlay({ type: 'control', action: data.action, value: data.value ?? data.volume ?? data.offset });
+        if (['setVolume', 'volumeUp', 'volumeDown', 'mute', 'unMute', 'toggleMute', 'play', 'pause', 'togglePlay', 'seekRelative', 'seekTo', 'setQuality'].includes(data.action)) {
+          sendToTvOverlay({ type: 'control', action: relativeSeek !== null ? 'seekRelative' : data.action,
+            value: relativeSeek ?? data.value ?? data.volume ?? data.offset });
         }
         connectedClients.forEach(client => {
           if (client !== ws && client.readyState === WebSocket.OPEN) {
@@ -2518,6 +2540,7 @@ app.post('/api/cast', async (req, res) => {
   return res.status(400).json({ error: 'Video ID or URL invalid' });
 });
 
+const receiverStartedAt = Date.now();
 app.get('/api/status', (req, res) => {
   const liveIp = getLocalIpAddress();
   return res.json({
@@ -2542,6 +2565,7 @@ app.get('/api/status', (req, res) => {
     preferredQuality,
     subtitlesEnabled,
     subtitlesLang,
+    receiverStartedAt,
     connectedScreenClients: connectedClients.size
   });
 });
@@ -3015,7 +3039,7 @@ function copyUpdatedTreeSafe(srcDir: string, destDir: string) {
   }
 }
 
-async function performZipUpdate(): Promise<{ success: boolean; error?: string; updated?: boolean; restarted?: boolean }> {
+async function performZipUpdate(expected?:string): Promise<{ success: boolean; error?: string; updated?: boolean; restarted?: boolean }> {
   if (packagedVersion) return {success:false,error:'Hãy tải bộ cài hoặc ZIP từ GitHub Releases.'};
   const zipPath = path.join(os.tmpdir(), 'yt-tv-update.zip');
   const extractDir = path.join(os.tmpdir(), 'yt-tv-update-extract');
@@ -3029,6 +3053,7 @@ async function performZipUpdate(): Promise<{ success: boolean; error?: string; u
 
   try {
     let targetCommit = updateState.latestCommit || '';
+    let archiveRef = 'refs/heads/'+UPDATE_BRANCH;
     try {
       const apiRes = await fetch(`https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/commits/${UPDATE_BRANCH}`, {
         signal: AbortSignal.timeout(8000),
@@ -3038,11 +3063,13 @@ async function performZipUpdate(): Promise<{ success: boolean; error?: string; u
         const apiJson = (await apiRes.json()) as any;
         if (typeof apiJson?.sha === 'string' && apiJson.sha) {
           targetCommit = apiJson.sha.slice(0, 7);
+          archiveRef = apiJson.sha;
         }
       }
     } catch {}
 
-    const zipUrl = `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/archive/refs/heads/${UPDATE_BRANCH}.zip`;
+    if (expected && (targetCommit !== expected || !/^[a-f0-9]{40}$/.test(archiveRef))) throw Error('Phiên bản đã thay đổi.');
+    const zipUrl = `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/archive/${archiveRef}.zip`;
     const zipRes = await fetch(zipUrl, { signal: AbortSignal.timeout(45000) });
     if (!zipRes.ok) {
       throw new Error(`Không thể tải ZIP từ GitHub (HTTP ${zipRes.status})`);
@@ -3119,18 +3146,44 @@ async function performZipUpdate(): Promise<{ success: boolean; error?: string; u
   }
 }
 
-async function performSafeUpdate(options?: { forceStash?: boolean }): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
+async function remoteUpdate(target?:string) {
+  if (updateState.checking || updateState.updating) throw Error('TV PC đang kiểm tra hoặc cập nhật.');
+  if (target === undefined) {
+    await checkForUpdates();
+    if (updateState.error) throw Error('Không kiểm tra được GitHub. Hãy thử lại.');
+    const {currentCommit,latestCommit,statusMessage,hasUpdate,isDirty,canAutoUpdate} = updateState;
+    return {currentCommit,latestCommit,statusMessage,hasUpdate,isDirty,canAutoUpdate};
+  }
+  if (!updateState.hasUpdate || !updateState.canAutoUpdate || updateState.error ||
+      target !== updateState.latestCommit || Date.now()-updateState.lastCheckedAt > 300000)
+    throw Error('Hãy kiểm tra lại phiên bản trước khi cập nhật.');
+  const result = await performSafeUpdate({target});
+  if (!result.success) throw Error(result.code==='DIRTY_WORKTREE' ?
+    'PC có thay đổi cục bộ. Hãy xử lý trên PC.' : 'Cập nhật thất bại. Kiểm tra trên PC.');
+  return {restarted:!!result.restarted,receiverStartedAt};
+}
+
+async function performSafeUpdate(options?: { forceStash?: boolean; target?:string }): Promise<{ success: boolean; code?: string; error?: string; dirtyFiles?: string[]; updated?: boolean; restarted?: boolean }> {
   if (updateState.updating) {
     return { success: false, error: 'Đang trong quá trình cập nhật.' };
   }
 
   if (!fs.existsSync(path.join(__dirname, '.git'))) {
-    return await performZipUpdate();
+    return await performZipUpdate(options?.target);
   }
 
+  if (options?.target) {
+    const branch = await runExecAsync('git branch --show-current');
+    const ref = await runExecAsync('git rev-parse origin/main');
+    const status = await runExecAsync('git status --porcelain --untracked-files=no');
+    if (!branch.ok || branch.stdout.trim()!=='main' || !ref.ok ||
+        !ref.stdout.trim().startsWith(options.target) || !status.ok || status.stdout.trim())
+      return {success:false,code:'DIRTY_WORKTREE'};
+  }
   // Kiểm tra file tracked bị sửa (bỏ qua file untracked như .lnk và tự xử lý lockfile từ npm install)
   const { realDirtyFiles, lockfilesDirty } = await getTrackedDirtyInfo();
-  if (realDirtyFiles.length > 0 && !options?.forceStash) {
+  if (updateState.updating || updateState.checking) return {success:false};
+  if ((realDirtyFiles.length > 0 || (options?.target && lockfilesDirty.length)) && !options?.forceStash) {
     updateState.isDirty = true;
     updateState.dirtyFiles = realDirtyFiles;
     updateState.error = 'Phát hiện thay đổi cục bộ chưa commit. Bạn có thể bấm "Cất thay đổi & Cập nhật" để sao lưu an toàn vào git stash rồi cập nhật.';
@@ -3171,7 +3224,7 @@ async function performSafeUpdate(options?: { forceStash?: boolean }): Promise<{ 
     updateState.statusMessage = 'Đang tải mã nguồn mới từ GitHub (git pull)...';
     broadcastUpdateState();
     const oldHead = (await runExecAsync('git rev-parse HEAD')).stdout.trim();
-    const pullRes = await runExecAsync(`git pull --ff-only ${UPDATE_REMOTE} ${UPDATE_BRANCH}`, 25000);
+    const pullRes = options?.target ? await runExecAsync(`git merge --ff-only ${options.target}`,25000) : await runExecAsync(`git pull --ff-only ${UPDATE_REMOTE} ${UPDATE_BRANCH}`, 25000);
     if (!pullRes.ok) {
       updateState.error = `Không thể cập nhật tự động (git pull --ff-only thất bại): ${pullRes.stderr.trim() || pullRes.error || 'Lỗi không xác định'}`;
       updateState.statusMessage = 'Cập nhật thất bại.';

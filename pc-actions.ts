@@ -24,6 +24,7 @@ type Options = {
   status: () => string;
   onChange?: () => void;
   preferences?: (changes?: Record<string,unknown>) => Promise<unknown>;
+  update?: (target?:string) => Promise<unknown>;
   setStartup?: (mode:'off'|'remote'|'tv') => Promise<string>;
 };
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
@@ -185,6 +186,16 @@ export function installPcActions(app: Express, options: Options) {
           return res.json({ok:true});
         }
         try {
+          if (options.update && (command==='check-update' || command==='apply-update')) {
+            if (command==='check-update') return res.json(await options.update());
+            const {unlocked,active}=await manager.request('jobs',{},owner,local);
+            if (!paired(req) && !local) return fail(401,'Cần ghép đôi lại.');
+            if (!unlocked) return fail(403,'Mở quyền bảo trì trước khi cập nhật TV PC.');
+            if (active) return fail(409,'Chờ bảo trì phần mềm hoàn tất.');
+            const target=req.body?.target;
+            if (typeof target!=='string'||!/^[a-f0-9]{7,40}$/.test(target)) return fail(400,'Hãy kiểm tra lại phiên bản.');
+            return res.json(await options.update(target));
+          }
           if (command==='startup' && options.setStartup) {
             const {unlocked}=await manager.request('jobs',{},owner,local);
             if (!unlocked) return fail(403,'Cần mã bảo trì để đổi chế độ khởi động.');

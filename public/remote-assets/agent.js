@@ -187,10 +187,55 @@ window.agentView = (() => {
     if(drives.some(d=>d.drive===current)) $('recordDrive').value=current;
     retention();
   }
+  let updateTarget='';
+  $('checkTV').onclick=async()=>{
+    $('applyTV').hidden=$('downloadTV').hidden=true;
+    $('checkTV').disabled=true;
+    updateTarget='';
+    const note=$('updateTVNote');
+    note.textContent='Đang kiểm tra GitHub…';
+    try {
+      const d=await call('check-update');
+      note.textContent=[d.currentCommit,d.latestCommit].filter(Boolean).join(' → ')+' · '+d.statusMessage;
+      if (!d.hasUpdate) return;
+      if (!d.canAutoUpdate) { $('downloadTV').hidden=false; return; }
+      if (d.isDirty) { note.textContent+=' Xử lý thay đổi cục bộ trên PC trước.'; return; }
+      await jobs();
+      updateTarget=d.latestCommit;
+      $('applyTV').hidden=false;
+      $('applyTV').disabled=!unlocked;
+      if (!unlocked) $('bootNote').textContent='Nhập PIN bảo trì để cập nhật TV PC.';
+    } catch(e) { note.textContent=error(e); }
+    finally { $('checkTV').disabled=false; }
+  };
+  $('applyTV').onclick=async()=>{
+    const target=updateTarget;
+    if (!target || !confirm('Cập nhật TV PC lên '+target+' và mở lại TV? Remote sẽ ngắt kết nối tạm thời. Cửa sổ TV có thể che camera.')) return;
+    $('applyTV').hidden=true;
+    $('checkTV').disabled=true;
+    const note=$('updateTVNote');
+    note.textContent='Đang cập nhật TV PC…';
+    try {
+      const d=await call('apply-update',{target});
+      if (!d.restarted) { note.textContent='TV PC đã ở bản mới nhất.'; return; }
+      note.textContent='Đã cập nhật. Đang đợi TV PC mở lại…';
+      await new Promise(resolve=>setTimeout(resolve,5000));
+      for (let i=0;i<25;i++) {
+        try {
+          const r=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+          if (r.ok && (await r.json()).receiverStartedAt!==d.receiverStartedAt) {location.reload();return;}
+        } catch {}
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
+      note.textContent='Chưa kết nối lại được. Kiểm tra TV PC trên máy tính.';
+    } catch(e) { note.textContent=error(e); await jobs().catch(()=>{}); }
+    finally { $('checkTV').disabled=false; }
+  };
   async function jobs() {
     clearTimeout(jobTimer);
     const result=await call('jobs');
     unlocked=result.unlocked;
+    $('applyTV').disabled=!unlocked;
     $('deletePin').hidden=!result.hasPin;
     $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN bảo trì':'Đặt PIN bảo trì';
     $('unlockLabel').textContent=result.hasPin?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
@@ -320,6 +365,8 @@ window.agentView = (() => {
   function stop() {
     generation++;
     live=false;
+    updateTarget='';
+    $('applyTV').hidden=true;
     clearInterval(interval);clearTimeout(jobTimer);clearTimeout(timer);
     for(const id of ['gauges','measured','permitCode','packages','jobLog','eventLog','jobStatus','hardware','volumes','throughput','processes','displays','appSizes','watchStatus']) $(id).replaceChildren();
   }

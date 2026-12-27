@@ -37,6 +37,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   const calls = [];
   const receiver = installPcActions(app, {
     setStartup:async mode=>mode,
+    update:async target=>target ? {applied:target} : {latestCommit:'abc1234'},
     preferences:async()=>({startup:'off'}),
     config: path.join(dir, 'config.json'),
     pick: async () => ({path:file}),
@@ -93,6 +94,10 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/startup',{mode:'remote'})).statusCode,403);
   assert.equal((await phone('agent/execute',{key:'bogus'})).statusCode,400);
   assert.equal((await phone('agent/authorize')).statusCode,400);
+  const update = target=>phone('agent/apply-update',{target});
+  assert.equal((await post('agent/check-update')).statusCode,401);
+  assert.equal((await phone('agent/check-update')).latestCommit,'abc1234');
+  assert.equal((await update('abc1234')).statusCode,403);
   const maintenance = await post('agent/authorize',{},true);
   assert.equal((await phone('agent/unlock',{code:'000000'})).statusCode,403);
   assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,200);
@@ -100,6 +105,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/jobs')).unlocked,true);
   assert.equal((await phone('agent/startup',{mode:'custom'})).statusCode,400);
   assert.equal((await phone('agent/startup',{mode:'remote'})).mode,'remote');
+  assert.equal((await update('main')).statusCode,400);
+  assert.equal((await update('abc1234')).applied,'abc1234');
   const fixed = '03849215';
   const changePin = pin=>post('agent/maintenance-pin',{pin},true);
   assert.equal((await phone('agent/maintenance-pin',{pin:fixed})).statusCode,403);
@@ -108,6 +115,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal(fs.readFileSync(path.join(dir,'config.json'),'utf8').includes(fixed),false);
   assert.equal((await phone('agent/jobs')).unlocked,false);
   assert.equal((await phone('agent/jobs')).hasPin,true);
+  assert.equal((await update('abc1234')).statusCode,403);
   assert.equal((await phone('agent/unlock',{code:fixed})).statusCode,200);
   assert.equal((await changePin('826371')).statusCode,200);
   for(let i=0;i<5;i++) assert.equal((await phone('agent/unlock',{code:fixed})).statusCode,403);
