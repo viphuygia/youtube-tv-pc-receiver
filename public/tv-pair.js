@@ -43,8 +43,18 @@
   window.addEventListener('click', event => {
     if (!event.isTrusted) return;
     const host = document.getElementById('yt-tv-receiver-overlay-root');
-    const trigger = host?.shadowRoot?.querySelector('.pair-pin-button');
+    const root = host?.shadowRoot;
+    if (!root) return;
+    if (event.composedPath().includes(root.querySelector('.pin-shortcut'))) {
+      setTimeout(()=>requestPin(root.querySelector('.pair-pin-button')),0);
+      return;
+    }
+    const trigger = root.querySelector('.pair-pin-button');
     if (!trigger || !event.composedPath().includes(trigger) || trigger.disabled) return;
+    requestPin(trigger);
+  },true);
+  function requestPin(trigger) {
+    if (!trigger || trigger.disabled) return;
     clearInterval(timer);
     button = trigger;
     const slot = trigger.closest('.pair-pin-panel').querySelector('.pair-pin-output');
@@ -58,5 +68,5 @@
     button.disabled=true;
     timer=setTimeout(()=>finish('offline'),5000);
     try { window.__tvpcRequestPin('pair'); } catch { finish('offline'); }
-  },true);
+  }
 })();

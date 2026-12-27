@@ -1,9 +1,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   try { localStorage.removeItem('tvpc.device'); } catch {}
-  const help = 'status   Trạng thái PC\nhide     Ẩn TV\nwake     Bật TV\nlist     Danh sách tác vụ\nrun 3    Chạy tác vụ số 3\nlogs     Kết quả gần đây\nclear    Xóa màn hình';
   let tasks = [], timer, running = false, watching = false;
-  $('screen').textContent = help;
+  $('screen').textContent = '';
   $('localURL').textContent = 'http://localhost:' + (location.protocol === 'https:' ? '8547' : location.port || '8547') + '/remote#pair';
   $('networkWarning').hidden = isSecureContext;
 
@@ -26,7 +25,7 @@
     $('workspace').hidden = true;
     $('pair').hidden = false;
     $('activity').replaceChildren();
-    $('screen').textContent = help;
+    $('screen').textContent = '';
     watching = false;
   }
   window.addEventListener('tvpc-lock', lock);
@@ -117,7 +116,7 @@
 
   async function execute(task) {
     if (running) return;
-    if (!task?.enabled) throw Error('Hãy chọn tác vụ đã cài bằng lệnh list.');
+    if (!task?.enabled) throw Error('Chọn tác vụ đã cài rồi nhấn Chạy ngay.');
     running = true;
     try {
       const entry = await api('run', { id: task.id });
@@ -154,15 +153,11 @@
     }
   }
 
-  $('promptLine').onsubmit = event => {
-    event.preventDefault();
-    const cmd = $('command').value.trim().toLowerCase();
-    $('command').value = '';
+  $('quickActions').onclick = event => {
+    const cmd = event.target.closest('button')?.dataset.action;
     if (!cmd) return;
-    print('tvpc > ' + cmd);
     attempt(async () => {
       if (cmd === 'clear') $('screen').textContent = '';
-      else if (cmd === 'help') print(help);
       else if (cmd === 'hide' || cmd === 'wake') {
         await setStandby(cmd === 'hide');
         print($('actionError').textContent || $('tvState').textContent);
@@ -173,8 +168,6 @@
         print(tasks.map((t,i) => (i+1) + '. ' + t.name + (t.enabled ? '' : ' (chưa cài)')).join('\n'));
       } else if (cmd === 'logs') print((await refresh()).history.map(format).join('\n') || 'Chưa có kết quả.');
       else if (cmd === 'status') print((await refresh()).status);
-      else if (/^run [0-9]+$/.test(cmd)) await execute(tasks[Number(cmd.slice(4)) - 1]);
-      else print('Gõ help để xem lệnh TV PC.');
     });
   };
   $('pair').onsubmit = e => {

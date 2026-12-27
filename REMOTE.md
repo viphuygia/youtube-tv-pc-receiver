@@ -4,7 +4,7 @@ Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera v
 
 ## Cài lần đầu
 
-**Nếu bạn đang điều khiển PC bằng chính iPhone đó**, mở thanh công cụ trên màn hình YouTube TV, chọn **Cài đặt → Tạo PIN** hoặc **QR Remote → Tạo PIN**. Chuyển lại ứng dụng TV PC trên iPhone và nhập 6 số. Không cần quét QR nếu đã mở remote. Mỗi PIN dùng một lần trong 2 phút. Tạo mã mới sẽ thay mã trước. PIN này khác mã YouTube 12 số và mã bảo trì.
+**Nếu bạn đang điều khiển PC bằng chính iPhone đó**, mở thanh công cụ trên màn hình YouTube TV, bấm **PIN** cạnh **QR Remote**. Chuyển lại ứng dụng TV PC trên iPhone và nhập 6 số. Không cần quét QR nếu đã mở remote. Mỗi PIN dùng một lần trong 2 phút. Tạo mã mới sẽ thay mã trước. PIN này khác mã YouTube 12 số và mã bảo trì.
 
 1. Khởi động TV PC trên Windows bằng YouTubeTV.exe hoặc dùng lệnh `npm run host` để chỉ mở máy chủ. Khi máy chủ đã chạy, mở [Ghép đôi iPhone](http://localhost:8547/remote#pair) trên chính PC đó.
 2. Chọn **Thêm ứng dụng hoặc tập lệnh** và chọn tệp tin cậy trên máy. Có thể dùng EXE, CMD, BAT hoặc PS1. Nên thử trước bằng **Chạy ngay**. Nút **Gỡ** chỉ xóa mục khỏi danh sách.
@@ -14,14 +14,14 @@ Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera v
 
 ## Điều khiển
 
-Trong **Máy tính → Cài đặt**, chọn chế độ khi đăng nhập Windows rồi chọn **Lưu khởi động**. Từ iPhone, nhập mã bảo trì do PC tạo ở cùng mục. Chế độ **Chỉ chạy remote** giữ nguyên màn hình camera. Chế độ **Mở remote và YouTube TV** mở cả cửa sổ YouTube. Tắt tự khởi động trước khi chuyển thư mục hoặc xóa bản portable. Tùy chọn này áp dụng cho người dùng Windows hiện tại, sau khi đăng nhập.
+Trong **Máy tính → Cài đặt**, chọn chế độ khi đăng nhập Windows rồi chọn **Lưu khởi động**. Từ iPhone, nhập PIN bảo trì đã đặt hoặc mã một lần do PC tạo ở cùng mục. Chế độ **Chỉ chạy remote** giữ nguyên màn hình camera. Chế độ **Mở remote và YouTube TV** mở cả cửa sổ YouTube. Tắt tự khởi động trước khi chuyển thư mục hoặc xóa bản portable. Tùy chọn này áp dụng cho người dùng Windows hiện tại, sau khi đăng nhập.
 
 Tên Cast và các tùy chọn ẩn, bật, tạm dừng được lưu bằng **Lưu cài đặt TV**. Màn hình mới áp dụng ở lần bật TV sau. Điện thoại không thể nhập lệnh hoặc đường dẫn khởi động.
 
 - **YouTube TV** giữ các nút phát, âm lượng, truyền video và phụ đề. **Ẩn TV** và **Bật TV** dùng cơ chế thu nhỏ và khôi phục hiện có, bao gồm tự động hóa đã cài. Các nút này cần TV PC đang chạy.
 - **Máy tính → Chạy ngay** chạy tác vụ độc lập. Hai mục đầu sử dụng cấu hình có sẵn khi âm lượng về 0 và khi bật TV. Nút này không tự đổi trạng thái TV. Các mục bổ sung chạy với quyền của tài khoản đang chạy TV PC, không nhận tham số từ điện thoại.
-- **Terminal TV PC** nhận `help`, `status`, `hide`, `wake`, `list`, `run 3`, `logs`, `clear`. Gõ `list` trước để kiểm tra số thứ tự. Đây là terminal lệnh của ứng dụng, không có phiên PowerShell hay CMD tương tác.
-- **Lịch sử chạy** giữ 20 lượt chạy thủ công gần nhất trong RAM. Tệp CMD, BAT, PS1 thêm riêng có tối đa 4096 ký tự đầu ra cuối mỗi lần chạy. Dùng UTF-8 cho tiếng Việt. Terminal theo dõi tác vụ mới nhất tối đa hai phút khi đang mở. Sau đó dùng `logs` để xem tiếp. EXE và hai tác vụ có sẵn chỉ báo việc mở hoặc gửi lệnh, không xác nhận ứng dụng hoàn tất.
+- **Thao tác nhanh** có nút ẩn, bật TV, kiểm tra trạng thái, tải lại tác vụ, xem kết quả và xóa hiển thị. Chọn **Chạy ngay** cạnh tên tác vụ để chạy.
+- **Lịch sử chạy** giữ 20 lượt chạy thủ công gần nhất trong RAM. Tệp CMD, BAT, PS1 thêm riêng có tối đa 4096 ký tự đầu ra cuối mỗi lần chạy. Dùng UTF-8 cho tiếng Việt. Bảng kết quả theo dõi tác vụ mới nhất tối đa hai phút khi đang mở. Sau đó nhấn **Xem kết quả** để xem tiếp. EXE và hai tác vụ có sẵn chỉ báo việc mở hoặc gửi lệnh, không xác nhận ứng dụng hoàn tất.
 
 ## Kết nối
 
@@ -36,3 +36,10 @@ Service worker chỉ chạy trên kết nối bảo mật hoặc localhost. Khi 
 ## Kiểm tra khi phát triển
 
 Chạy `npm run build:remote` sau khi đổi lớp Tailwind của remote, sau đó `npm run lint`, `npm run test:pc` và `npm run build`. Bài kiểm tra tạo một tệp CMD tạm chỉ in chuỗi thử trên Windows.
+
+## PIN và âm lượng
+
+- Bấm **PIN** cạnh **QR Remote** trên TV để lấy mã ghép đôi dùng một lần trong 2 phút.
+- Tại PC mở http://localhost:8547/remote#pc → Cài đặt → Đặt PIN bảo trì. Dùng 6–12 chữ số riêng, không dùng lại PIN điện thoại. Có thể đổi hoặc xóa tại đây. Mỗi lần mở quyền trên iPhone đã ghép đôi có hiệu lực 15 phút. Sau 5 lần sai, chờ 15 phút hoặc dùng mã một lần do PC cấp. Ưu tiên HTTPS vì HTTP truyền mã qua mạng mà không mã hóa.
+- Trong Cài đặt trên TV hoặc iPhone, lưu mức âm lượng khi mở TV (1–100%, mặc định 30%). Mức 0 dành cho chế độ ẩn TV.
+- Chọn **Thao tác nhanh** hoặc **Chạy ngay** thay cho việc gõ lệnh. TV PC vẫn chạy với quyền người dùng thông thường.

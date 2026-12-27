@@ -17,7 +17,7 @@
 
 ## Bảo trì
 
-Trong Máy tính → Phần mềm trên PC, chọn **Tạo mã bảo trì cho iPhone**. Mã dùng một lần trong 2 phút, tối đa 5 lần nhập. Trên điện thoại đã ghép đôi, nhập mã để mở quyền 15 phút. Chọn đúng gói và kiểm tra tên, ID trước khi xác nhận. Thay đổi danh sách tác vụ hoặc thiết bị sẽ khóa lại quyền. Quản trị tại localhost không cần mã. Quyền này áp dụng cho quản lý phần mềm, không thay đổi quyền chạy các tệp được PC duyệt trước.
+Trong Máy tính → Phần mềm trên PC, chọn **Đặt PIN bảo trì** để dùng lại trên iPhone hoặc **Tạo mã bảo trì một lần**. Mã dùng một lần trong 2 phút, tối đa 5 lần nhập. Trên điện thoại đã ghép đôi, nhập mã để mở quyền 15 phút. Chọn đúng gói và kiểm tra tên, ID trước khi xác nhận. Thay đổi danh sách tác vụ hoặc thiết bị sẽ khóa lại quyền. Quản trị tại localhost không cần mã. Quyền này áp dụng cho quản lý phần mềm, không thay đổi quyền chạy các tệp được PC duyệt trước.
 
 WinGet cần App Installer có nguồn winget. Danh sách chỉ gồm ứng dụng ghép được với ID và phiên bản. Tìm kiếm trả tối đa 25 mục. Không tự chấp thuận giấy phép, không ép đóng ứng dụng hay cho phép WinGet tự khởi động lại. Trình cài có thể yêu cầu UAC, đóng ứng dụng hoặc yêu cầu khởi động lại. Gỡ ứng dụng có thể mất dữ liệu. Chọn giờ bảo trì để tránh gián đoạn ghi hình.
 

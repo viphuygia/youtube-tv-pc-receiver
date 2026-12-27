@@ -508,13 +508,20 @@ function sendToTvOverlay(payload: any) {
   });
 }
 
+function validVolume(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100;
+}
+function defaultVolume() {
+  const stored = persistentStore.map.get('tv.defaultVolume');
+  return validVolume(stored) ? stored : 30;
+}
 async function getAutomationSettingsObj() {
   const onZeroVolume = (await persistentStore.get('automation.onZeroVolume')) || '';
   const onWake = (await persistentStore.get('automation.onWake')) || '';
   const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
   const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
   const pauseOnHide = (await persistentStore.get('automation.pauseOnHide')) !== false;
-  return { onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
+  return { defaultVolume:defaultVolume(), onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
 }
 
 // This API intentionally omits Windows command strings and file paths.
@@ -523,12 +530,16 @@ async function remotePreferences(changes?: Record<string, unknown>) {
   const displays = await detectDisplays();
   if (changes !== undefined) {
     if (!changes || Array.isArray(changes) || Object.keys(changes).some(k =>
-        !['name','display',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');
+        !['name','display','defaultVolume',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');
     const values: Record<string, unknown> = {};
     for (const flag of flags) {
       if (!Object.hasOwn(changes,flag)) continue;
       if (typeof changes[flag] !== 'boolean') throw Error('Giá trị bật/tắt không hợp lệ.');
       values['automation.'+flag] = changes[flag];
+    }
+    if (Object.hasOwn(changes,'defaultVolume')) {
+      if (!validVolume(changes.defaultVolume)) throw Error('Âm lượng phải từ 1 đến 100%.');
+      values['tv.defaultVolume'] = changes.defaultVolume;
     }
     let name = customDeviceName;
     if (Object.hasOwn(changes,'name')) {
@@ -558,6 +569,7 @@ async function remotePreferences(changes?: Record<string, unknown>) {
   return {
     name:getEffectiveDeviceName(), display:(await getTargetDisplay())?.deviceName, displays,
     ...Object.fromEntries(flags.map(key=>[key,settings[key]])),
+    defaultVolume:settings.defaultVolume,
     startup:await windowsStartup.read()
   };
 }
@@ -669,6 +681,7 @@ async function handleTvOverlayMessage(msg: any) {
 
   if (msg.type === 'save_automation' && msg.settings) {
     const s = msg.settings;
+    if (validVolume(s.defaultVolume)) await persistentStore.set('tv.defaultVolume',s.defaultVolume);
     if (typeof s.onZeroVolume === 'string') await persistentStore.set('automation.onZeroVolume', s.onZeroVolume.trim());
     if (typeof s.onWake === 'string') await persistentStore.set('automation.onWake', s.onWake.trim());
     if (typeof s.collapseOnZeroVolume === 'boolean') await persistentStore.set('automation.collapseOnZeroVolume', s.collapseOnZeroVolume);
@@ -1384,6 +1397,7 @@ class WebCastPlayer extends Player {
 
 const ytPlayer = new WebCastPlayer();
 const persistentStore = new PersistentDataStore();
+currentVolumeLevel = defaultVolume();
 
 // Khôi phục cài đặt độ phân giải, phụ đề và tên TV đã lưu
 (async () => {

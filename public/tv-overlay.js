@@ -37,7 +37,9 @@
     deviceName: initialDeviceName,
     displays: [],
     selectedDisplay: null,
+    volumeReady: false,
     automationSettings: {
+      defaultVolume: 30,
       onZeroVolume: '',
       onWake: '',
       collapseOnZeroVolume: true,
@@ -422,7 +424,19 @@
     zeroHideRaf = requestAnimationFrame(tick);
   }
 
+  let applyingDefaultVolume = false;
   function handleObservedVolume(vol, muted, isExplicitCommand) {
+    // The media prototype hooks synchronously observe our own writes.
+    if (applyingDefaultVolume) return;
+    if (!state.hasInitializedMediaState && !isExplicitCommand) {
+      if (!state.volumeReady || !readCurrentAudioState().hasSource) return;
+      if (!state.isStandby && vol > 0) {
+        vol = state.automationSettings.defaultVolume;
+        applyingDefaultVolume = true;
+        try { applyAudioToPlayer(vol, muted); }
+        finally { applyingDefaultVolume = false; }
+      }
+    }
     const prevVol = state.volume;
     const prevMuted = state.muted;
     const changed = vol !== prevVol || muted !== prevMuted;
@@ -463,6 +477,7 @@
       }
       lastReportedVol = vol;
       lastReportedMuted = muted;
+      if (!state.isStandby && !muted && vol > 0) bridgeSend({ type: 'volume_change', volume: vol, muted });
       return;
     }
     state.hasInitializedMediaState = true;
@@ -555,6 +570,11 @@
     closeBtn.addEventListener('click', closeModal);
     ui.modalCard.appendChild(closeBtn);
 
+    if (state.activeModal === 'pin') {
+      ui.modalCard.appendChild(el('h2', 'modal-title', 'PIN ghép đôi iPhone'));
+      addPairingPanel();
+      return;
+    }
     if (state.activeModal === 'display') {
       ui.modalCard.appendChild(el('h2', 'modal-title', '🖥️ Chọn Màn Hình Hiển Thị'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Chọn màn hình/TV để hiển thị cửa sổ YouTube TV. Lựa chọn được lưu tự động cho lần mở sau.'));
@@ -637,6 +657,25 @@
       // Insert notice right before form (replace earlier static notice if any)
       ui.settingsNotice = noticeBox;
       ui.modalCard.appendChild(noticeBox);
+
+      const section = el('div','settings-sec');
+      const label = el('label','field-label');
+      const level = el('input');
+      level.type = 'range';
+      level.min = '1';
+      level.max = '100';
+      level.value = draft.defaultVolume;
+      level.style.cssText = 'width:100%;height:36px;accent-color:#e11d48';
+      level.id = 'default-volume';
+      label.htmlFor = level.id;
+      level.oninput = () => {
+        draft.defaultVolume = Number(level.value);
+        label.textContent = 'Âm lượng khi mở TV · ' + level.value + '%';
+      };
+      level.oninput();
+      attachInputGuards(level);
+      section.append(label,level);
+      form.appendChild(section);
 
       // Custom TV Device Name section
       const secName = el('div', 'settings-sec');
@@ -751,6 +790,7 @@
       saveBtn.type = 'button';
       saveBtn.addEventListener('click', () => {
         state.automationSettings = {
+          defaultVolume: draft.defaultVolume,
           onZeroVolume: draft.onZeroVolume.trim(),
           onWake: draft.onWake.trim(),
           collapseOnZeroVolume: Boolean(draft.collapseOnZeroVolume),
@@ -769,7 +809,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.2 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.3 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -865,6 +905,8 @@
       }
       /* Top-right floating bar (auto-hides) */
       .top-bar {
+        max-width: calc(100vw - 56px);
+        flex-wrap: wrap;
         position: fixed;
         top: 16px;
         right: 16px;
@@ -1361,6 +1403,10 @@
 
     topBar.appendChild(displayBtn);
     topBar.appendChild(qrBtn);
+    const pinBtn = el('button', 'bar-btn pin-shortcut', '🔑 PIN');
+    pinBtn.type = 'button';
+    pinBtn.addEventListener('click', () => openModal('pin'));
+    topBar.appendChild(pinBtn);
     topBar.appendChild(settingsBtn);
     topBar.appendChild(updateBtn);
     topBar.appendChild(standbyBtn);
@@ -1495,7 +1541,7 @@
       const a = readCurrentAudioState();
       if ((state.isHiddenByZeroVol || state.isStandby) && window.location.hash.includes('/watch')) {
         if (a.muted || a.volume <= 0) {
-          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : 30;
+          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : state.automationSettings.defaultVolume;
           applyAudioToPlayer(restoreVol, false);
           state.volume = restoreVol;
           state.muted = false;
@@ -1567,7 +1613,11 @@
       if (msg.deviceName) state.deviceName = msg.deviceName;
       if (Array.isArray(msg.displays)) state.displays = msg.displays;
       if (msg.selectedDisplay) state.selectedDisplay = msg.selectedDisplay;
-      if (msg.automationSettings) state.automationSettings = msg.automationSettings;
+      if (msg.automationSettings) {
+        state.automationSettings = msg.automationSettings;
+        state.volumeReady = true;
+        if (!state.hasInitializedMediaState) state.lastNonZeroVolume = state.automationSettings.defaultVolume;
+      }
       const qrChanged = msg.qrDataUrl && msg.qrDataUrl !== state.qrDataUrl;
       if (msg.qrDataUrl) state.qrDataUrl = msg.qrDataUrl;
       if (msg.remoteUrl) state.remoteUrl = msg.remoteUrl;
@@ -1577,7 +1627,7 @@
         if (!msg.isStandby) state.isHiddenByZeroVol = false;
       }
       updateTopBarInfo();
-      if (state.activeModal && state.activeModal !== 'settings' && (state.activeModal !== 'qr' || qrChanged)) renderModal();
+      if (state.activeModal && state.activeModal !== 'settings' && state.activeModal !== 'pin' && (state.activeModal !== 'qr' || qrChanged)) renderModal();
       return;
     }
 
@@ -1644,7 +1694,7 @@
         }
       } else if (msg.action === 'resumeAfterWake') {
         if (cur.muted || cur.volume <= 0) {
-          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : 30;
+          const restoreVol = state.lastNonZeroVolume > 0 ? state.lastNonZeroVolume : state.automationSettings.defaultVolume;
           applyAudioToPlayer(restoreVol, false);
           state.volume = restoreVol;
           state.muted = false;
@@ -1677,12 +1727,12 @@
         applyAudioToPlayer(cur.volume, true);
         handleObservedVolume(cur.volume, true, true);
       } else if (msg.action === 'unMute') {
-        const targetVol = cur.volume > 0 ? cur.volume : 30;
+        const targetVol = cur.volume > 0 ? cur.volume : state.automationSettings.defaultVolume;
         applyAudioToPlayer(targetVol, false);
         handleObservedVolume(targetVol, false, true);
       } else if (msg.action === 'toggleMute') {
         const nextMuted = !cur.muted;
-        const targetVol = !nextMuted && cur.volume === 0 ? 30 : cur.volume;
+        const targetVol = !nextMuted && cur.volume === 0 ? state.automationSettings.defaultVolume : cur.volume;
         applyAudioToPlayer(targetVol, nextMuted);
         handleObservedVolume(targetVol, nextMuted, true);
       } else if (msg.action === 'play') {

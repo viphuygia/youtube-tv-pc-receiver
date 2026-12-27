@@ -14,7 +14,10 @@ window.agentView = (() => {
   function bootButton() {
     $('applyBoot').disabled=!unlocked || $('bootMode').disabled || $('bootMode').value===current?.startup;
   }
+  $('defaultVolume').oninput=()=>{ $('levelText').textContent=$('defaultVolume').value+'%'; };
   function fillSettings(state) {
+    $('defaultVolume').value=state.defaultVolume;
+    $('defaultVolume').oninput();
     current=state;
     $('bootMode').value=state.startup;
     $('bootMode').disabled=!['off','remote','tv'].includes(state.startup);
@@ -43,6 +46,8 @@ window.agentView = (() => {
   $('tvPreferences').onsubmit=async event=>{
     event.preventDefault();
     const changes={};
+    const volume=Number($('defaultVolume').value);
+    if(volume!==current.defaultVolume) changes.defaultVolume=volume;
     for(const key of switches) if($(key).checked!==current[key]) changes[key]=$(key).checked;
     if($('castName').value!==current.name) changes.name=$('castName').value;
     if($('targetScreen').value!==current.display) changes.display=$('targetScreen').value;
@@ -186,17 +191,39 @@ window.agentView = (() => {
     clearTimeout(jobTimer);
     const result=await call('jobs');
     unlocked=result.unlocked;
+    $('deletePin').hidden=!result.hasPin;
+    $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN bảo trì':'Đặt PIN bảo trì';
+    $('unlockLabel').textContent=result.hasPin?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
+    $('maintDigits').maxLength=result.hasPin?12:6;
     $('permitLocal').hidden=!local;
     $('permitPhone').hidden=local||unlocked;
     bootButton();
     $('policy').textContent=unlocked?'Xác nhận từng gói. Trình cài đặt có thể yêu cầu quyền trên PC hoặc gián đoạn ứng dụng.':
-      'Để thay đổi phần mềm, lấy mã tại Máy tính → Phần mềm trên PC. Bạn vẫn có thể xem và tìm kiếm.';
+      'Mở quyền bảo trì để thay đổi phần mềm. Bạn vẫn có thể xem và tìm kiếm.';
     $('jobLog').textContent=result.jobs.map(j=>stamp(j.time)+' · '+names[j.op]+' '+j.name+' · '+j.state).join('\n')||'Chưa thực hiện bảo trì trong phiên này.';
     $('jobStatus').textContent=result.jobs.length?result.jobs[0].name+' · '+result.jobs[0].state:'';
     if (result.active && live && !document.hidden && ['programs','logs'].includes(page))
       jobTimer=setTimeout(()=>jobs().catch(e=>$('jobStatus').textContent=error(e)),4000);
     return result;
   }
+  async function savePin(pin) {
+    try {
+      await call('maintenance-pin',{pin});
+      $('pinForm').reset();
+      $('permitCode').textContent='';
+      $('pinNote').textContent=pin?'Đã lưu PIN bảo trì.':'Đã xóa PIN bảo trì.';
+      await jobs();
+    } catch(e) { $('pinNote').textContent=error(e); }
+  }
+  $('pinForm').onsubmit=event=>{
+    event.preventDefault();
+    const pin=$('newPin').value;
+    if(pin!==$('repeatPin').value) return $('pinNote').textContent='Hai PIN chưa khớp.';
+    savePin(pin);
+  };
+  $('deletePin').onclick=()=>{
+    if(confirm('Xóa PIN và đóng các phiên bảo trì?')) savePin(null);
+  };
   $('permit').onclick=async()=>{
     try {
       const d=await call('authorize');
@@ -208,8 +235,9 @@ window.agentView = (() => {
   $('permitPhone').onsubmit=async event=>{
     event.preventDefault();
     try {
-      await call('unlock',{code:$('maintDigits').value});
+      const code=$('maintDigits').value;
       $('maintDigits').value='';
+      await call('unlock',{code});
       await jobs();
       if(page==='preferences') $('bootNote').textContent='Đã mở quyền bảo trì trong 15 phút.';
     } catch(e) { $(page==='preferences'?'bootNote':'jobStatus').textContent=error(e); }

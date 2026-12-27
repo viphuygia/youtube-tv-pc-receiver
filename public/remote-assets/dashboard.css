@@ -57,7 +57,12 @@ body [hidden] { display:none !important; }
 #pc #digits { font:600 24px monospace; letter-spacing:.3em; text-align:center; margin-top:6px; }
 #pc #notice { color:#ffd394; }
 #networkWarning, #health, #tasks p { font-size:13px; }
-#promptLine { display:flex; gap:14px; }
+#quickActions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
+#quickActions button { min-height:46px; border-radius:12px; background:#243048; color:white; }
+#quickActions button:active { background:#405071; }
+#screen:empty { display:none; }
+#pinNote:not(:empty) { display:block; padding:10px 0; }
+#tvPreferences #defaultVolume { padding:0; accent-color:#f43552; width:100%; }
 #screen, #activity { white-space:pre-wrap; word-break:break-word; overflow:auto; max-height:36vh; font:13px/1.65 ui-monospace,monospace; }
 #screen { background:#070a11; color:#95f1cb; padding:12px; border-radius:10px; margin-bottom:12px; }
 #agent { margin-bottom:12px; }

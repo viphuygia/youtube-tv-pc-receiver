@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import type { IncomingMessage } from 'node:http';
-import { randomBytes, randomInt, randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, createHash, timingSafeEqual, scrypt } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,12 @@ import { metrics, inventory, events } from './monitor.ts';
 import { maintenance } from './maintenance.ts';
 
 type Task = { id: string; file: string };
-type Config = { devices: { key: string; expires: number }[]; tasks: Task[] };
+function derivePin(pin: string, salt: string) {
+  return new Promise<Buffer>((resolve,reject) => {
+    scrypt(pin,salt,32,(err,key)=>err ? reject(err) : resolve(key));
+  });
+}
+type Config = { maintenancePin?: {salt:string; digest:string}; devices: { key: string; expires: number }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
@@ -64,12 +69,13 @@ export async function startTask(file: string, activity: Activity) {
 
 export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
+  let pinAttempts: number[] = [];
   let maintenanceCode = '', maintenanceDeadline = 0, guesses = 0;
   let code = '', expires = 0, attempts = 0, busy = false, lastRun = 0;
   const history: Activity[] = [];
   let saved: Config = fs.existsSync(options.config)
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
-  const load = (): Config => ({ devices: [...saved.devices], tasks: [...saved.tasks] });
+  const load = (): Config => ({ ...saved, devices: [...saved.devices], tasks: [...saved.tasks] });
   const fingerprint = (req: IncomingMessage) => {
     const token = req.headers.cookie?.match(/(?:^|;\s*)tvpc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
     return token ? hash(token) : '';
@@ -138,6 +144,20 @@ export function installPcActions(app: Express, options: Options) {
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
         const owner = local ? 'local' : fingerprint(req);
+        if (command === 'maintenance-pin') {
+          if (!local) return fail(403,'Chỉ đặt PIN trên PC.');
+          const pin = req.body?.pin;
+          if (pin !== null && (typeof pin !== 'string' || !/^\d{6,12}$/.test(pin)))
+            return fail(400,'Dùng từ 6 đến 12 chữ số.');
+          const salt = randomBytes(16).toString('hex');
+          const digest = pin === null ? null : await derivePin(pin,salt);
+          const fresh = load();
+          if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex')};
+          else delete fresh.maintenancePin;
+          save(fresh);
+          pinAttempts = [];
+          return res.json({ok:true});
+        }
         if (command === 'authorize' && local) {
           maintenanceCode = randomInt(100000,1000000).toString();
           maintenanceDeadline = Date.now() + 120000;
@@ -145,9 +165,22 @@ export function installPcActions(app: Express, options: Options) {
           return res.json({code: maintenanceCode});
         }
         if (command === 'unlock' && !local) {
-          if (!maintenanceCode || guesses++ >= 5 || Date.now() >= maintenanceDeadline ||
-              maintenanceCode !== req.body?.code) return fail(403,'Mã sai hoặc đã hết hạn. Hãy tạo mã bảo trì trên PC.');
-          maintenanceCode = '';
+          const input = req.body?.code;
+          const temporary = maintenanceCode && Date.now() < maintenanceDeadline && guesses++ < 5;
+          if (temporary && input === maintenanceCode) {
+            maintenanceCode = '';
+          } else {
+            const record = data.maintenancePin;
+            if (!record || typeof input !== 'string' || !/^\d{6,12}$/.test(input))
+              return fail(403,'Mã sai hoặc đã hết hạn.');
+            pinAttempts = pinAttempts.filter(t=>Date.now()-t < 900000);
+            if (pinAttempts.length >= 5) return fail(429,'Thử lại sau 15 phút hoặc tạo mã một lần trên PC.');
+            pinAttempts.push(Date.now());
+            const key = await derivePin(input,record.salt);
+            if (!paired(req) || saved.maintenancePin !== record ||
+                !timingSafeEqual(key,Buffer.from(record.digest,'hex'))) return fail(403,'PIN không đúng.');
+            pinAttempts = [];
+          }
           manager.permit(owner);
           return res.json({ok:true});
         }
@@ -167,6 +200,7 @@ export function installPcActions(app: Express, options: Options) {
             command==='events' ? await events() :
             await manager.request(command,req.body,owner,local);
           if (!local && !paired(req)) return fail(401,'Cần ghép đôi lại.');
+          if (command==='jobs') return res.json({...result,hasPin:!!saved.maintenancePin});
           return res.json(result);
         } catch (err) {
           const msg = err instanceof Error && !('code' in err) && err.message.length < 120 ? err.message : 'Không đọc được dữ liệu Windows.';
