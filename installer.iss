@@ -2,7 +2,10 @@
 ; Produces a standalone, single-file setup executable
 
 #define MyAppName "YouTube TV Receiver"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
+#ifndef PackageDir
+#define PackageDir "build-staging"
+#endif
 #define MyAppPublisher "viphuygia"
 #define MyAppURL "https://github.com/viphuygia/youtube-tv-pc-receiver"
 #define MyAppExeName "YouTubeTV.exe"
@@ -20,10 +23,10 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=dist-installer
-OutputBaseFilename=YouTube-TV-Receiver-Setup-v1.4.0
+OutputBaseFilename=YouTube-TV-Receiver-Setup-v{#MyAppVersion}
 SetupIconFile=resources\app.ico
 UninstallDisplayIcon={app}\resources\app.ico
-Compression=lzma2/ultra64
+Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
 DisableWelcomePage=no
@@ -36,7 +39,7 @@ Name: "desktopicon"; Description: "Create a Desktop shortcut (Tạo biểu tư�
 Name: "autostart"; Description: "Launch automatically on Windows startup (Tự động khởi động cùng Windows)"; GroupDescription: "Startup options:"
 
 [Files]
-Source: "build-staging\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\app.ico"

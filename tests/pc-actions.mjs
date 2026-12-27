@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { installPcActions } from '../pc-actions.ts';
+
+test('PC registration, pairing, fixed tasks and revocation', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tvpc-'));
+  const file = path.join(dir, 'PC test & output.cmd');
+  fs.writeFileSync(file, '@echo off\r\necho TVPC_OK\r\n');
+  const app = express();
+  app.use(express.json());
+  const calls = [];
+  installPcActions(app, {
+    config: path.join(dir, 'config.json'),
+    pick: async () => ({path:file}),
+    settings: async () => ({ onWake:'configured', onZeroVolume:'' }),
+    automation: async trigger => { calls.push(trigger); return {success:true}; },
+    status: () => 'OK'
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => { server.close(); fs.rmSync(dir, {recursive:true,force:true}); });
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  // Simulate a LAN Host header via the HTTP client, keeping all traffic on loopback.
+  const {request} = await import('node:http');
+  const post = (action, payload = {}, local = false, token = '', cross = false) => new Promise((resolve,reject) => {
+    const host = local ? new URL(origin).host : 'pc.lan';
+    const req = request(origin + '/api/pc/' + action, {
+      method:'POST', headers:{Host:host, Origin:cross ? 'http://elsewhere' : 'http://' + host,
+        'Content-Type':'application/json', 'X-TV-PC':'1', Cookie:token}
+    }, res => {
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => resolve({statusCode:res.statusCode, cookie:res.headers['set-cookie']?.[0], ...JSON.parse(data)}));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(payload));
+  });
+  assert.equal((await post('code', {}, true, '', true)).statusCode,403);
+  assert.equal((await post('list')).statusCode,401);
+  assert.equal((await post('add', {}, true)).statusCode,200);
+  const {code} = await post('code', {}, true);
+  assert.equal((await post('pair',{code:'000000'})).statusCode,403);
+  const paired = await post('pair',{code});
+  assert.equal(paired.token,undefined);
+  assert.match(paired.cookie,/HttpOnly.*SameSite=Strict/);
+  const token = paired.cookie.split(';')[0];
+  assert.equal((await post('pair',{code})).statusCode,403);
+  const phone = (action, body) => post(action, body, false, token);
+  assert.equal((await post('agent/metrics')).statusCode,401);
+  assert.equal((await phone('agent/jobs')).unlocked,false);
+  assert.equal((await phone('agent/execute',{key:'bogus'})).statusCode,400);
+  assert.equal((await phone('agent/authorize')).statusCode,400);
+  const maintenance = await post('agent/authorize',{},true);
+  assert.equal((await phone('agent/unlock',{code:'000000'})).statusCode,403);
+  assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,200);
+  assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,403);
+  assert.equal((await phone('agent/jobs')).unlocked,true);
+  for (const a of ['code','revoke','add','remove']) assert.equal((await phone(a)).statusCode,401);
+  const {tasks} = await phone('list');
+  assert.equal(tasks.length,3);
+  assert.equal(tasks[2].file,undefined);
+  assert.equal((await phone('run',{id:'unknown'})).statusCode,404);
+  assert.equal((await phone('run',{id:'zero_volume'})).statusCode,404);
+  assert.equal((await phone('run',{id:'wake'})).statusCode,200);
+  assert.deepEqual(calls,['wake']);
+  assert.equal((await phone('run',{id:'wake'})).statusCode,429);
+  if (process.platform === 'win32') {
+    await wait(2050);
+    assert.equal((await phone('run',{id:tasks[2].id})).statusCode,200);
+    for (let i=0;i<50;i++) {
+      const {history} = await phone('list');
+      if (history[0].output.includes('TVPC_OK')) break;
+      await wait(100);
+    }
+    assert.match((await phone('list')).history[0].output,/TVPC_OK/);
+  }
+  await post('remove',{id:tasks[2].id},true);
+  assert.equal((await phone('list')).tasks.length,2);
+  await post('revoke',{},true);
+  assert.equal((await phone('list')).statusCode,401);
+});

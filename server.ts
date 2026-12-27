@@ -1,5 +1,7 @@
 import express from 'express';
+import { installPcActions } from './pc-actions.ts';
 import http from 'http';
+import https from 'node:https';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
 import fs from 'fs';
@@ -36,27 +38,76 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
+const isLoopback = (req: http.IncomingMessage) =>
+  ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
+  /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+function validClient(req: http.IncomingMessage, secure: boolean) {
+  const { host, origin } = req.headers;
+  if (!host || (origin && origin !== (secure ? 'https://' : 'http://') + host)) return false;
+  if (isLoopback(req)) return true;
+  const address = req.socket.remoteAddress?.replace(/^::ffff:/, '') || '';
+  if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)) return false;
+  const name = host.split(':')[0].toLowerCase();
+  return name === req.socket.localAddress?.replace(/^::ffff:/, '') ||
+    name === os.hostname().toLowerCase() || (secure && name === tlsHost);
+}
+const tlsHost = process.env.TVPC_TLS_HOST?.toLowerCase();
+const remoteSockets = new Map<WebSocket, http.IncomingMessage>();
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin' });
+  if (!validClient(req, req.secure) || (req.get('sec-fetch-site') === 'cross-site' && req.path.startsWith('/api/')))
+    return res.sendStatus(403);
+  next();
+});
 
 // Handle body formats
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+const paired = installPcActions(app, {
+  onChange: () => {
+    for (const [ws, req] of remoteSockets) if (!paired(req)) ws.close(1008, 'Pair again');
+  },
+  config: path.join(__dirname, '.remote-apps.json'),
+  pick: pickAutomationFile,
+  settings: getAutomationSettingsObj,
+  automation: runCustomAutomation,
+  status: () => [isStandby ? 'TV đang ẩn' : cdpWs?.readyState === WebSocket.OPEN ? 'TV đang hiện' : 'Máy chủ đang chạy',
+    cdpWs?.readyState === WebSocket.OPEN ? 'YouTube đã kết nối' : 'Chưa kết nối YouTube'].join(' · ')
+});
 
-// Enable CORS
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, Location');
-  res.header('Access-Control-Expose-Headers', 'Location');
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (isLoopback(req)) return next();
+  if ((tlsCert || tlsKey) && !req.secure) return res.sendStatus(403);
+  if (!paired(req)) return res.status(401).json({ error: 'Cần ghép đôi với TV PC.' });
+  if (!['/status', '/cast', '/standby', '/hide', '/wake', '/toggle', '/resync'].includes(req.path))
+    return res.sendStatus(403);
+  if (req.method !== 'POST' && req.path !== '/status') return res.sendStatus(405);
   next();
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+function socketServer(listener: http.Server | https.Server, secure: boolean) {
+  return new WebSocketServer({
+    server: listener, path: '/ws', maxPayload: 65536,
+    verifyClient: ({ req }: { req: http.IncomingMessage }) => validClient(req, secure) &&
+      (isLoopback(req) || (Boolean(req.headers.origin) && (secure || !(tlsCert || tlsKey)) && paired(req)))
+  });
+}
+const wss = socketServer(server, false);
 
 const PORT = Number(process.env.PORT) || 8547;
+const tlsPort = Number(process.env.TVPC_HTTPS_PORT) || 8548;
+const tlsCert = process.env.TVPC_TLS_CERT;
+const tlsKey = process.env.TVPC_TLS_KEY;
+let secureRemote = false;
+function remoteUrl(ip: string) {
+  return secureRemote
+    ? `https://${process.env.TVPC_TLS_HOST || ip}:${tlsPort}/remote`
+    : `http://${ip}:${PORT}/remote`;
+}
 
 // Find local Wi-Fi / LAN IP address
 function getLocalIpAddress(): string {
@@ -470,7 +521,7 @@ async function pushCdpStateSync() {
   const automationSettings = await getAutomationSettingsObj();
   let qrDataUrl = '';
   try {
-    qrDataUrl = await QRCode.toDataURL(`http://${liveIp}:${PORT}/remote`, {
+    qrDataUrl = await QRCode.toDataURL(remoteUrl(liveIp), {
       width: 260,
       margin: 1,
       color: { dark: '#0f172a', light: '#ffffff' }
@@ -485,6 +536,7 @@ async function pushCdpStateSync() {
     displays,
     selectedDisplay,
     automationSettings,
+    remoteUrl: remoteUrl(liveIp),
     qrDataUrl,
     isStandby,
     updateInfo: { ...updateState }
@@ -867,7 +919,7 @@ async function enterStandbyMode(reason: string = 'Thao tác thủ công') {
   await runCustomAutomation('zero_volume');
 }
 
-async function exitStandbyMode(reason: string = 'Đánh thức / Bắt đầu phát') {
+async function exitStandbyMode(reason: string = 'Đánh thức / Bắt đầu phát', runWakeTask = true) {
   cancelAutoStandby();
   console.log(`[YouTube Cast Standby] Thoát Chế độ chờ -> Hiện ứng dụng [Lý do: ${reason}].`);
   isStandby = false;
@@ -880,7 +932,7 @@ async function exitStandbyMode(reason: string = 'Đánh thức / Bắt đầu ph
   if (restoreSetting !== false) {
     await restoreKioskWindow();
   }
-  await runCustomAutomation('wake');
+  if (runWakeTask) await runCustomAutomation('wake');
 }
 
 function broadcastVideo(videoData: typeof currentVideo) {
@@ -1807,7 +1859,11 @@ ytReceiver.on('senderDisconnect', (sender: any, implicit?: boolean) => {
 });
 
 // WebSocket connection for the TV screen and iPhone Remote
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
+  if (!isLoopback(req)) remoteSockets.set(ws, req);
+  ws.once('close', () => remoteSockets.delete(ws));
+  ws.on('error', () => ws.terminate());
+  let since = Date.now(), messages = 0;
   connectedClients.add(ws);
   ws.send(JSON.stringify({ 
     type: 'cast_video', 
@@ -1821,14 +1877,17 @@ wss.on('connection', (ws: WebSocket) => {
     subtitlesLang
   }));
 
-  // Đảm bảo cửa sổ Kiosk tự động di chuyển đúng sang màn hình đã lưu khi vừa mở (nếu đang không ở chế độ ẩn)
-  if (!isStandby) {
+  // A monitoring connection must not reposition the kiosk over a camera window.
+  if (LEGACY_LOUNGE_ENABLED && !isStandby && isLoopback(req)) {
     getTargetDisplay().then((target) => {
       moveKioskWindowToDisplay(target).catch(() => {});
     }).catch(() => {});
   }
 
   ws.on('message', async (raw: Buffer | string) => {
+    if (remoteSockets.has(ws) && !paired(req)) return ws.close(1008);
+    if (Date.now() - since > 1000) { since = Date.now(); messages = 0; }
+    if (++messages > 100) return ws.close(1008, 'Slow down');
     try {
       const data = JSON.parse(raw.toString());
 
@@ -2168,6 +2227,15 @@ async function startHybridDialServer() {
 
     const dialApp = express();
     const bindIp = getLocalIpAddress();
+    dialApp.disable('x-powered-by');
+    dialApp.use((req, res, next) => {
+      if (!validClient(req, false) && req.get('origin') !== 'https://www.youtube.com')
+        return res.sendStatus(403);
+      const address = req.socket.remoteAddress?.replace(/^::ffff:/, '') || '';
+      if (!isLoopback(req) && !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address))
+        return res.sendStatus(403);
+      next();
+    });
     const deviceLabel = getEffectiveDeviceName();
 
     dialInstance = new dialLib.Server({
@@ -2193,8 +2261,9 @@ async function startHybridDialServer() {
           return undefined as any;
         },
         launchApp: (_appName: string, launchData: string, callback: (pid: string) => void) => {
-          console.log(`[Hybrid DIAL] Nhận lệnh kết nối Cast từ điện thoại: ${launchData || '(no launchData)'}`);
-          exitStandbyMode('DIAL Cast từ điện thoại').catch(() => {});
+          console.log('[Hybrid DIAL] Nhận lệnh kết nối Cast từ điện thoại');
+          // DIAL discovery and launch do not carry a paired remote session.
+          exitStandbyMode('DIAL Cast từ điện thoại', false).catch(() => {});
           if (launchData && typeof launchData === 'string' && launchData.trim()) {
             const cleanLaunch = launchData.trim().replace(/^\?/, '');
             const targetUrl = `https://www.youtube.com/tv?${cleanLaunch}`;
@@ -2222,7 +2291,7 @@ async function startHybridDialServer() {
         isDialRunning = false;
         resolve();
       });
-      httpSrv.listen(DIAL_PORT, '0.0.0.0', () => {
+      httpSrv.listen(DIAL_PORT, bindIp, () => {
         try {
           dialInstance.start();
           isDialRunning = true;
@@ -2283,7 +2352,16 @@ startCdpBridgePoller();
 // ==========================================
 
 // Dedicated Mobile Web Remote endpoint for iPhone
+app.use('/remote-assets', express.static(path.join(__dirname, 'public', 'remote-assets'), { maxAge: 0 }));
+app.get('/remote-sw.js', (_req, res) => res.sendFile(path.join(__dirname, 'public/remote-assets/sw.js')));
+app.get('/api/remote-qr', requireLocalhost, async (_req, res) => {
+  const url = remoteUrl(getLocalIpAddress());
+  try { res.json({ url, qr: await QRCode.toDataURL(url, { width: 256 }) }); }
+  catch { res.sendStatus(500); }
+});
 app.get('/remote', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Frame-Options', 'DENY');
   res.sendFile(path.resolve(__dirname, 'public', 'remote.html'));
 });
 
@@ -2557,7 +2635,7 @@ function triggerCleanShutdown() {
 }
 
 // Lấy cấu hình tự động hóa & custom actions
-app.get('/api/settings/automation', async (req, res) => {
+app.get('/api/settings/automation', requireLocalhost, async (req, res) => {
   const onZeroVolume = (await persistentStore.get('automation.onZeroVolume')) || '';
   const onWake = (await persistentStore.get('automation.onWake')) || '';
   const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
@@ -2636,6 +2714,8 @@ const UPDATE_REPO_OWNER = 'viphuygia';
 const UPDATE_REPO_NAME = 'youtube-tv-pc-receiver';
 const UPDATE_REMOTE = 'origin';
 const UPDATE_BRANCH = 'main';
+const packagedVersion = fs.existsSync(path.join(__dirname,'release.json'))
+  ? JSON.parse(fs.readFileSync(path.join(__dirname,'release.json'),'utf8')).version : '';
 
 const updateState = {
   checking: false,
@@ -2748,6 +2828,19 @@ async function checkForUpdates() {
         ? `Có ${updateState.commitsBehind} bản cập nhật mới trên GitHub!`
         : 'Bạn đang dùng phiên bản mới nhất.';
     } else {
+      if (packagedVersion) {
+        updateState.currentCommit = 'v' + packagedVersion;
+        updateState.canAutoUpdate = false;
+        const response = await fetch(`https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/latest`,
+          { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'TV-PC' } }).catch(() => null);
+        const latest = response?.ok ? (await response.json() as any).tag_name : '';
+        updateState.latestCommit = latest || '';
+        updateState.hasUpdate = Boolean(latest && latest !== updateState.currentCommit);
+        updateState.statusMessage = !latest ? 'Chưa kiểm tra được GitHub Releases.' : updateState.hasUpdate
+          ? 'Có phiên bản mới. Tải bộ cài hoặc ZIP tương ứng từ GitHub Releases.'
+          : 'Bạn đang dùng phiên bản mới nhất.';
+        return { ...updateState };
+      }
       const savedCommit = (await persistentStore.get('update.installedCommit')) || '';
       updateState.currentCommit = typeof savedCommit === 'string' && savedCommit ? savedCommit : 'ZIP';
       updateState.isDirty = false;
@@ -2831,6 +2924,7 @@ function copyUpdatedTreeSafe(srcDir: string, destDir: string) {
 }
 
 async function performZipUpdate(): Promise<{ success: boolean; error?: string; updated?: boolean; restarted?: boolean }> {
+  if (packagedVersion) return {success:false,error:'Hãy tải bộ cài hoặc ZIP từ GitHub Releases.'};
   const zipPath = path.join(os.tmpdir(), 'yt-tv-update.zip');
   const extractDir = path.join(os.tmpdir(), 'yt-tv-update-extract');
 
@@ -3149,6 +3243,21 @@ async function startServer() {
     });
   }
 
+  if (tlsCert && tlsKey) {
+    try {
+      const secured = https.createServer({
+        cert: fs.readFileSync(tlsCert), key: fs.readFileSync(tlsKey)
+      }, app);
+      const sockets = socketServer(secured, true);
+      sockets.on('connection', (client, req) => wss.emit('connection', client, req));
+      secured.on('error', err => console.error('[Remote HTTPS]', err.message));
+      secured.listen(tlsPort, '0.0.0.0', () => {
+        secureRemote = true;
+        console.log('[Remote HTTPS]', remoteUrl(getLocalIpAddress()));
+        pushCdpStateSync().catch(() => {});
+      });
+    } catch (err) { console.error('[Remote HTTPS]', err); }
+  }
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`YouTube Cast Receiver running on http://${getLocalIpAddress()}:${PORT} (Mode: ${LEGACY_LOUNGE_ENABLED ? 'Legacy Lounge' : 'Official YouTube TV + CDP'})`);
     setTimeout(() => {

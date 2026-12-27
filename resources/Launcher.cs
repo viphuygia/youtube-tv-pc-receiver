@@ -283,32 +283,8 @@ namespace YouTubeTVReceiver
             }
             catch { }
 
-            // 3. Dọn dẹp triệt để mọi tiến trình trình duyệt YouTubeTV_Profile và tiến trình giữ cổng 8547
-            try
-            {
-                string cleanupCmd =
-                    "Get-CimInstance Win32_Process | Where-Object { " +
-                    "$_.CommandLine -like '*YouTubeTV_Profile*' -or " +
-                    "($_.Name -eq 'node.exe' -and ($_.CommandLine -like '*server.ts*' -or $_.CommandLine -like '*server.mjs*')) " +
-                    "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
-                    "Get-NetTCPConnection -LocalPort 8547 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { " +
-                    "if ($_.OwningProcess -gt 0) { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } " +
-                    "}";
-
-                ProcessStartInfo psiKill = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -WindowStyle Hidden -Command \"" + cleanupCmd + "\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                using (Process p = Process.Start(psiKill))
-                {
-                    if (p != null) p.WaitForExit(4000);
-                }
-            }
-            catch { }
+            // Wait for this receiver to exit without stopping other Node applications.
+            for (int i = 0; i < 20 && IsServerReady(); i++) Thread.Sleep(150);
 
             ClearProfileHttpCache(tempProfile);
             Thread.Sleep(300);

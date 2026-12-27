@@ -587,7 +587,7 @@
       }
       ui.modalCard.appendChild(qrBox);
 
-      const urlBox = el('div', 'url-box', `http://${state.localIp}:${state.port}/remote`);
+      const urlBox = el('div', 'url-box', state.remoteUrl || `http://${state.localIp}:${state.port}/remote`);
       ui.modalCard.appendChild(urlBox);
 
       const tip = el('div', 'tip-box');
@@ -754,8 +754,8 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 Cập Nhật Từ GitHub (Chế Độ An Toàn)'));
-      ui.modalCard.appendChild(el('p', 'modal-desc', 'Tự động cập nhật từ nhánh main trên GitHub (hỗ trợ cả bản git clone lẫn tải ZIP). Bản git clone sẽ dừng nếu có thay đổi cục bộ chưa commit.'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
       const boxCur = el('div', 'commit-box');
@@ -1547,6 +1547,7 @@
       if (msg.selectedDisplay) state.selectedDisplay = msg.selectedDisplay;
       if (msg.automationSettings) state.automationSettings = msg.automationSettings;
       if (msg.qrDataUrl) state.qrDataUrl = msg.qrDataUrl;
+        if (msg.remoteUrl) state.remoteUrl = msg.remoteUrl;
       if (msg.updateInfo) state.updateInfo = msg.updateInfo;
       if (typeof msg.isStandby === 'boolean') {
         state.isStandby = msg.isStandby;

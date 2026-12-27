@@ -1,0 +1,32 @@
+# TV PC trên iPhone
+
+Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera và bảo trì](CAMERA.md) để dùng cảm biến, nhật ký, ổ đĩa, WinGet và Windows Update.
+
+## Cài lần đầu
+
+1. Khởi động TV PC trên Windows bằng YouTubeTV.exe hoặc dùng lệnh `npm run host` để chỉ mở máy chủ. Khi máy chủ đã chạy, mở [Ghép đôi iPhone](http://localhost:8547/remote#pair) trên chính PC đó.
+2. Chọn **Thêm ứng dụng hoặc tập lệnh** và chọn tệp tin cậy trên máy. Có thể dùng EXE, CMD, BAT hoặc PS1. Nên thử trước bằng **Chạy ngay**. Nút **Gỡ** chỉ xóa mục khỏi danh sách.
+3. Trên TV mở **QR Remote**. Dùng iPhone cùng Wi-Fi quét mã và mở trong Safari. Chọn **Chia sẻ → Thêm vào Màn hình chính → Mở dưới dạng ứng dụng web → Thêm**. Nên giữ IP của PC cố định trên router.
+4. Mở biểu tượng TV PC trên iPhone và chọn **Máy tính**. Trên PC, vào **Ghép đôi iPhone → Tạo mã**. Nhập sáu số trên iPhone trong hai phút. Mã dùng một lần, giới hạn năm lần thử. Mã này khác mã YouTube.
+5. Muốn ngắt quyền, trên PC chọn **Thu hồi tất cả**. Tối đa 10 khóa thiết bị gần nhất được giữ. Danh sách tệp và giá trị băm của khóa nằm trong `.remote-apps.json` ở thư mục TV PC. Không chia sẻ tệp đó.
+
+## Điều khiển
+
+- **YouTube TV** giữ các nút phát, âm lượng, truyền video và phụ đề. **Ẩn TV** và **Bật TV** dùng cơ chế thu nhỏ và khôi phục hiện có, bao gồm tự động hóa đã cài. Các nút này cần TV PC đang chạy.
+- **Máy tính → Chạy ngay** chạy tác vụ độc lập. Hai mục đầu sử dụng cấu hình có sẵn khi âm lượng về 0 và khi bật TV. Nút này không tự đổi trạng thái TV. Các mục bổ sung chạy với quyền của tài khoản đang chạy TV PC, không nhận tham số từ điện thoại.
+- **Terminal TV PC** nhận `help`, `status`, `hide`, `wake`, `list`, `run 3`, `logs`, `clear`. Gõ `list` trước để kiểm tra số thứ tự. Đây là terminal lệnh của ứng dụng, không có phiên PowerShell hay CMD tương tác.
+- **Lịch sử chạy** giữ 20 lượt chạy thủ công gần nhất trong RAM. Tệp CMD, BAT, PS1 thêm riêng có tối đa 4096 ký tự đầu ra cuối mỗi lần chạy. Dùng UTF-8 cho tiếng Việt. Terminal theo dõi tác vụ mới nhất tối đa hai phút khi đang mở. Sau đó dùng `logs` để xem tiếp. EXE và hai tác vụ có sẵn chỉ báo việc mở hoặc gửi lệnh, không xác nhận ứng dụng hoàn tất.
+
+## Kết nối
+
+Điện thoại cần ghép đôi trước khi điều khiển TV, kết nối WebSocket hoặc chạy tác vụ. Phiên được lưu bằng cookie HttpOnly, SameSite Strict và hết hạn sau 30 ngày. Sau khi nâng cấp từ bản dùng localStorage, hãy ghép đôi lại. Các Phím tắt iOS cũ gọi trực tiếp API bằng GET qua mạng LAN cần chuyển sang hành động Mở URL với đường dẫn `/remote#hide` và xác nhận trong Safari đã ghép đôi. Tính năng Cast YouTube qua DIAL vẫn độc lập. Yêu cầu DIAL không trực tiếp chạy tác vụ Windows khi bật TV.
+
+Mọi điện thoại đã ghép đều có thể chạy toàn bộ danh sách và đọc đầu ra. Tránh tập lệnh có dữ liệu bí mật. Chỉ dùng trên mạng riêng tin cậy, không chuyển tiếp cổng ra Internet.
+
+Mặc định dùng HTTP trên cổng 8547. Khóa ghép đôi và nội dung không được mã hóa trên HTTP. Để dùng HTTPS, đặt biến môi trường TVPC_TLS_CERT và TVPC_TLS_KEY trỏ đến hai tệp PEM bên ngoài thư mục public và dist. Dùng chứng chỉ iPhone tin cậy khớp IP của PC hoặc tên miền nội mạng TVPC_TLS_HOST. Khởi động lại TV PC và quét QR mới. Cổng HTTPS mặc định là 8548, đổi qua TVPC_HTTPS_PORT. Khi cấu hình TLS, phần tác vụ từ điện thoại bắt buộc qua HTTPS. Quản trị tại localhost vẫn dùng HTTP.
+
+Service worker chỉ chạy trên kết nối bảo mật hoặc localhost. Khi mất mạng, nó hiện hướng dẫn kết nối lại. Không lưu hay tự phát lại lệnh. Không thể điều khiển PC đang tắt.
+
+## Kiểm tra khi phát triển
+
+Chạy `npm run build:remote` sau khi đổi lớp Tailwind của remote, sau đó `npm run lint`, `npm run test:pc` và `npm run build`. Bài kiểm tra tạo một tệp CMD tạm chỉ in chuỗi thử trên Windows.

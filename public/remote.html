@@ -2,22 +2,18 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0f17">
+  <meta name="apple-mobile-web-app-title" content="TV PC">
+  <link rel="manifest" href="/remote-assets/app.webmanifest">
+  <link rel="apple-touch-icon" href="/remote-assets/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>YouTube PC Remote - Điều Khiển Từ Xa</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-    }
-    .font-mono { font-family: 'JetBrains Mono', monospace; }
-  </style>
+  <title>TV PC · Điều khiển</title>
+  <link rel="stylesheet" href="/remote-assets/utilities.css">
+  <link rel="stylesheet" href="/remote-assets/dashboard.css">
+  <script defer src="/remote-assets/agent.js"></script>
+  <script defer src="/remote-assets/pc.js"></script>
 </head>
 <body class="bg-[#07080d] text-slate-100 min-h-screen flex flex-col justify-between selection:bg-red-600 selection:text-white pb-safe">
 
@@ -32,21 +28,16 @@
       </div>
       <div>
         <h1 class="text-sm font-bold text-white flex items-center gap-1.5 leading-tight">
-          <span>YouTube TV Remote</span>
-          <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-red-950 text-red-400 border border-red-800/40">iPHONE</span>
+          <span>TV PC</span>
         </h1>
         <div class="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
           <span id="conn-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="conn-text" class="text-emerald-400 font-medium">Đã kết nối máy tính</span>
+          <span id="conn-text" class="text-slate-400">Đang kết nối…</span>
         </div>
       </div>
     </div>
     <div class="flex items-center gap-2">
-      <!-- Nút Chế độ chờ / Bật TV trên Header -->
-      <button id="header-standby-btn" onclick="toggleStandby()" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-md bg-slate-900 border-amber-500/40 text-amber-300 hover:bg-slate-800 active:scale-95">
-        <span id="header-standby-icon">🌙</span>
-        <span id="header-standby-text">Ẩn TV</span>
-      </button>
+      <button id="install" onclick="document.getElementById('instructions').showModal()">Cài trên iPhone</button>
 
       <button onclick="toggleFullscreen()" class="p-2 bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 rounded-xl text-slate-300 transition-all" title="Toàn màn hình PC">
         <svg class="w-3.5 h-3.5 text-red-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
@@ -54,16 +45,132 @@
     </div>
   </header>
 
-  <!-- Main Content -->
-  <main class="flex-1 max-w-md w-full mx-auto p-4 space-y-4">
-
-    <!-- Standby / Display Status Card (Trigger chính thức từ iPhone) -->
-    <div id="standby-status-card" class="rounded-2xl border transition-all shadow-lg p-3.5">
-      <!-- Sẽ được điền tự động bởi updateStandbyUi() -->
+  <dialog id="instructions">
+    <h2>Thêm TV PC vào iPhone</h2>
+    <ol>
+      <li>Mở trang này trong Safari và chọn <b>Chia sẻ</b>.</li>
+      <li>Chọn <b>Thêm vào Màn hình chính</b>.</li>
+      <li>Bật <b>Mở dưới dạng ứng dụng web</b> nếu có, rồi bấm <b>Thêm</b>.</li>
+    </ol>
+    <p>Giữ TV PC chạy trên máy tính và kết nối iPhone cùng mạng Wi-Fi.</p>
+    <form method="dialog"><button>Xong</button></form>
+  </dialog>
+  <nav id="tabs" aria-label="Chế độ điều khiển">
+    <button id="tvTab" aria-pressed="true">YouTube TV</button>
+    <button id="pcTab" aria-pressed="false">Máy tính</button>
+  </nav>
+  <section id="pc" hidden>
+    <div class="line"><h2>Máy tính</h2><button id="reload">Tải lại</button></div>
+    <form id="pair" hidden>
+        <p>Trên PC, mở <strong id="localURL"></strong> rồi chọn <b>Ghép đôi iPhone → Tạo mã</b>.</p>
+      <label for="digits">Mã ghép đôi</label>
+      <input id="digits" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+      <button class="primary">Ghép đôi</button>
+    </form>
+    <p id="notice" role="status"></p>
+    <div id="workspace" hidden>
+      <p id="health"></p>
+      <div id="agent">
+        <div id="gauges" aria-live="off">Đang đọc cảm biến…</div>
+        <small id="measured"></small>
+        <div id="watchStatus" role="status"></div>
+        <nav id="sections" aria-label="Thông tin máy tính">
+          <button data-page="actions" aria-pressed="true">Tác vụ</button>
+          <button data-page="stats">Tài nguyên</button>
+          <button data-page="storage">Ổ đĩa</button>
+          <button data-page="programs">Phần mềm</button>
+          <button data-page="logs">Nhật ký</button>
+        </nav>
+        <section id="stats" hidden>
+          <h3>Camera và màn hình</h3>
+          <div id="displays"></div>
+          <details><summary>Theo dõi máy xem camera</summary>
+            <label>Ứng dụng có cửa sổ<select id="watchApp"></select></label>
+            <label>Số màn hình mong đợi<select id="watchScreens">
+              <option value="0">Không kiểm tra</option><option value="1">1</option><option value="2">2</option>
+              <option value="3">3</option><option value="4">4</option>
+            </select></label>
+            <small>Kiểm tra khi mở tab Máy tính. Trạng thái cửa sổ không xác nhận luồng video. Không chụp hình, di chuyển hay khởi động lại ứng dụng.</small>
+          </details>
+          <div id="throughput"></div>
+          <h3>Phần cứng</h3><div id="hardware"></div>
+          <h3>Ứng dụng dùng nhiều RAM</h3><div id="processes"></div>
+        </section>
+        <section id="storage" hidden>
+          <h3>Dung lượng và sức khỏe ổ</h3><div id="volumes"></div>
+          <h3>Ước tính lưu camera</h3>
+          <p>Chỉ tính khi ghi hình liên tục trên PC. Xem trực tiếp không đồng nghĩa với ghi hình.</p>
+          <label>Ổ ghi hình<select id="recordDrive"></select></label>
+          <div class="line">
+            <label>Số camera<input id="streams" type="number" min="1" max="256" value="2"></label>
+            <label>Mbps mỗi camera<input id="bitrate" type="number" min="0.1" max="500" step="0.1" value="4"></label>
+          </div>
+          <p id="retention"></p>
+          <h3>Ứng dụng chiếm nhiều dung lượng</h3>
+          <small>Ước tính từ danh sách gỡ ứng dụng của Windows. Chỉ gồm các mục có báo kích thước.</small>
+          <div id="appSizes"></div>
+        </section>
+        <section id="programs" hidden>
+          <div id="permitLocal" hidden>
+            <button id="permit">Tạo mã bảo trì cho iPhone</button>
+            <output id="permitCode"></output>
+          </div>
+          <form id="permitPhone" hidden>
+            <label>Mã bảo trì từ PC<input inputmode="numeric" id="maintDigits" required maxlength="6" pattern="[0-9]{6}" placeholder="6 chữ số"></label>
+            <button>Mở quyền 15 phút</button>
+          </form>
+          <small id="policy"></small>
+          <div id="jobStatus" role="status"></div>
+          <div class="line"><button id="installed">Đã cài</button><button id="upgrades">Cập nhật</button><button id="patches">Windows Update</button></div>
+          <form id="lookup" class="line"><input id="findApp" aria-label="Tên ứng dụng" placeholder="Tìm trên WinGet" required minlength="2" maxlength="60"><button>Tìm</button></form>
+          <p id="packageStatus" role="status"></p>
+          <div id="packages"></div>
+        </section>
+        <section id="logs" hidden>
+          <h3>Lịch sử bảo trì</h3><div id="jobLog"></div>
+          <h3>Windows · 7 ngày qua</h3>
+          <p>Tối đa 20 cảnh báo hoặc lỗi mới nhất mỗi nhật ký Hệ thống và Ứng dụng.</p>
+          <div id="eventLog"></div>
+        </section>
+      </div>
+      <div id="actions">
+      <div id="tasks"></div>
+      <button id="addTask" hidden>+ Thêm ứng dụng hoặc tập lệnh</button>
+      <details id="consolePanel">
+        <summary>Terminal TV PC</summary>
+        <pre id="screen" role="log"></pre>
+        <form id="promptLine"><input id="command" aria-label="Lệnh TV PC" placeholder="help" autocapitalize="off" autocomplete="off" spellcheck="false"><button>Gửi</button></form>
+      </details>
+      <details><summary>Lịch sử chạy</summary><div id="activity"></div></details>
+      </div>
+      <details id="devices" hidden>
+        <summary>Ghép đôi iPhone</summary>
+        <img id="pairQR" hidden width="160" height="160" alt="QR mở TV PC trên iPhone">
+        <span id="pairURL"></span>
+        <p>Quét QR Remote trên TV, thêm vào Màn hình chính rồi mở TV PC trên iPhone. Thiết bị ghép đôi có thể chạy mọi tác vụ trong danh sách và đọc kết quả.</p>
+        <div class="line"><button id="makeCode">Tạo mã</button><output id="code"></output></div>
+        <div class="line"><span id="count"></span><button id="revoke">Thu hồi tất cả</button></div>
+      </details>
+      <button id="forget" hidden>Quên quyền truy cập trên thiết bị này</button>
     </div>
+    <p id="networkWarning">HTTP chưa mã hóa. Chỉ dùng trên Wi-Fi riêng đáng tin cậy.</p>
+  </section>
+  <main class="flex-1 max-w-md w-full mx-auto p-4 space-y-4">
+    <section id="dashboard">
+      <h2 id="tvState" role="status">Đang kiểm tra TV…</h2>
+      <div>
+        <button id="hideTV" disabled onclick="setStandby(true)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/></svg>Ẩn TV
+        </button>
+        <button id="wakeTV" disabled onclick="setStandby(false)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6.5 5a9 9 0 1 0 11 0"/></svg>Bật TV
+        </button>
+      </div>
+      <p id="actionError" role="alert"></p>
+    </section>
 
     <!-- Currently Playing Card -->
-    <div class="bg-gradient-to-br from-[#121524] to-[#0a0c14] border border-slate-800 rounded-2xl p-3.5 shadow-xl space-y-3">
+    <div id="nowPlaying" hidden class="bg-gradient-to-br from-[#121524] to-[#0a0c14] border border-slate-800 rounded-2xl p-3.5 shadow-xl space-y-3">
       <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between">
         <span class="flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping"></span>
@@ -290,10 +397,10 @@
       <div class="bg-black/40 border border-slate-800/80 rounded-xl p-3 space-y-2">
         <div class="text-xs font-bold text-white flex items-center gap-1.5">
           <span class="px-1.5 py-0.5 rounded bg-blue-950 text-blue-400 text-[10px] font-mono border border-blue-800/40">Cách 2</span>
-          <span>Phím tắt iOS (Apple Shortcut) - 1 Chạm từ Màn hình khóa / Siri</span>
+          <span>Phím tắt iOS từ Màn hình khóa hoặc Siri</span>
         </div>
         <p class="text-[11px] text-slate-300 leading-relaxed">
-          Tạo 1 Phím tắt với hành động <em>"Lấy nội dung của URL"</em>. Có thể gán vào <strong>Trung tâm điều khiển</strong>, <strong>Màn hình khóa</strong>, hoặc gõ mặt lưng iPhone 2 lần:
+            Dùng tác vụ <em>Mở URL</em> của Phím tắt để mở remote. Xác nhận Ẩn TV trong Safari đã ghép đôi.
         </p>
         <div class="flex items-center gap-2">
           <input 
@@ -319,7 +426,7 @@
           <span>Thêm Remote này ra Màn hình chính iPhone (PWA)</span>
         </div>
         <p class="text-[11px] text-slate-300 leading-relaxed">
-          Trên Safari iPhone: Bấm nút <strong>Chia sẻ (biểu tượng mũi tên) &gt; Thêm vào MH chính</strong>. Bấm nút <strong>"🌙 Ẩn TV"</strong> to ở trên bất cứ lúc nào!
+          Trong Safari, chọn <strong>Chia sẻ → Thêm vào Màn hình chính</strong>. Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có rồi chọn <strong>Thêm</strong>.
         </p>
       </div>
     </div>
@@ -338,105 +445,71 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    YouTube Cast Remote Lite · Chạy trực tiếp từ iPhone
+    TV PC v1.5.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script>
     let ws = null;
     let isPlaying = true;
     let isMuted = false;
-    let isStandby = true;
+    let isStandby = null;
+    let needsLaunch = false;
+    let pending = false;
+    let revision = 0;
+    const byId = id => document.getElementById(id);
+    const errorBox = byId('actionError');
 
     function updateStandbyUi(standby) {
+      revision++;
+      if (needsLaunch && standby === false) standby = true;
       isStandby = standby;
-      const headerBtn = document.getElementById('header-standby-btn');
-      const headerText = document.getElementById('header-standby-text');
-      const headerIcon = document.getElementById('header-standby-icon');
-      const bottomBtn = document.getElementById('btn-standby');
-      const bottomText = document.getElementById('standby-text');
-      const statusCard = document.getElementById('standby-status-card');
-
-      if (standby) {
-        if (headerBtn) {
-          headerBtn.className = 'px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-md bg-emerald-950 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900 active:scale-95';
-        }
-        if (headerText) headerText.textContent = 'Bật TV';
-        if (headerIcon) headerIcon.textContent = '▶️';
-
-        if (bottomBtn) {
-          bottomBtn.className = 'py-2.5 px-3 rounded-xl bg-emerald-950/80 border border-emerald-600/70 active:scale-95 hover:bg-emerald-900 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5 transition-all col-span-2 shadow-md';
-        }
-        if (bottomText) bottomText.textContent = '▶️ Bật TV (Hiện toàn màn hình)';
-
-        if (statusCard) {
-          statusCard.className = 'rounded-2xl border transition-all shadow-xl p-4 bg-gradient-to-r from-amber-950/40 via-purple-950/30 to-slate-900 border-amber-500/40 text-center space-y-3';
-          statusCard.innerHTML = `
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold">
-              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-              <span>TV ĐANG Ở CHẾ ĐỘ CHỜ (CỬA SỔ PC ĐÃ ẨN)</span>
-            </div>
-            <p class="text-[11px] text-slate-300 leading-relaxed">
-              Cửa sổ TV đã được thu nhỏ xuống Taskbar, không chiếm màn hình máy tính của bạn. Chọn video hoặc bấm nút dưới để bật lại.
-            </p>
-            <button onclick="toggleStandby()" class="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-98 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all flex items-center justify-center gap-2">
-              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              <span>BẬT LẠI TV (HIỆN TOÀN MÀN HÌNH PC)</span>
-            </button>
-          `;
-        }
-
-        const vTitle = document.getElementById('video-title');
-        const vId = document.getElementById('video-id-display');
-        const pSource = document.getElementById('playing-source');
-        if (vTitle) vTitle.textContent = 'TV đang ở Chế độ chờ (Đã ẩn cửa sổ)';
-        if (vId) vId.textContent = 'Video đã dừng · Sẵn sàng nhận Cast';
-        if (pSource) pSource.textContent = 'Đã ẩn (Standby)';
-      } else {
-        if (headerBtn) {
-          headerBtn.className = 'px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-md bg-slate-900 border-amber-500/40 text-amber-300 hover:bg-slate-800 active:scale-95';
-        }
-        if (headerText) headerText.textContent = 'Ẩn TV';
-        if (headerIcon) headerIcon.textContent = '🌙';
-
-        if (bottomBtn) {
-          bottomBtn.className = 'py-2.5 px-3 rounded-xl bg-slate-900 border border-amber-500/30 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5 transition-all col-span-2';
-        }
-        if (bottomText) bottomText.textContent = '🌙 Ẩn TV (Chế độ chờ - Giải phóng PC)';
-
-        if (statusCard) {
-          statusCard.className = 'rounded-2xl border transition-all shadow-md p-3.5 bg-slate-900/90 border-slate-800';
-          statusCard.innerHTML = `
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <div class="text-xs font-bold text-white flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                  <span>TV Đang Chiếu Màn Hình</span>
-                </div>
-                <div class="text-[10px] text-slate-400 truncate mt-0.5">Bấm để ẩn cửa sổ TV giải phóng màn hình PC</div>
-              </div>
-              <button onclick="toggleStandby()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 active:scale-95 border border-amber-500/40 text-amber-300 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 shadow-sm">
-                <span>🌙 Ẩn TV</span>
-              </button>
-            </div>
-          `;
-        }
+      byId('nowPlaying').hidden = standby !== false;
+      byId('tvState').textContent = pending ? 'Đang gửi lệnh…' :
+        standby === null ? 'Chưa kết nối được TV' : needsLaunch ? 'YouTube TV chưa kết nối' :
+        standby ? 'TV đang ẩn' : 'TV đang hiển thị';
+      byId('hideTV').disabled = pending || standby !== false;
+      byId('wakeTV').disabled = pending || standby !== true;
+      byId('btn-standby').disabled = pending || standby === null;
+      byId('standby-text').textContent = standby ? 'Bật TV' : 'Ẩn TV';
+      if (standby !== false) {
+        byId('video-title').textContent = standby ? 'TV đang ở chế độ chờ' : 'Chưa có thông tin';
+        byId('video-id-display').textContent = standby ? 'Sẵn sàng nhận Cast' : '';
+        byId('playing-source').textContent = '';
       }
     }
 
-    function toggleStandby() {
-      const next = !isStandby;
-      updateStandbyUi(next);
-      fetch('/api/standby', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ standby: next })
-      }).catch(() => {});
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'control', action: next ? 'standby' : 'wake' }));
+    function toggleStandby() { setStandby(!isStandby); }
+
+    async function setStandby(next) {
+      if (pending || isStandby === null || next === isStandby) return;
+      pending = true;
+      errorBox.textContent = '';
+      updateStandbyUi(isStandby);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        // One request only. The server broadcasts the result over WebSocket.
+        const response = await fetch(next ? '/api/hide' : '/api/wake', {
+          method: 'POST', signal: controller.signal
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success || data.isStandby !== next) throw Error();
+        isStandby = next;
+        if (!next) setTimeout(syncStatus, 3500);
+      } catch {
+        errorBox.textContent = 'Chưa xác nhận được lệnh. Hãy kiểm tra TV và Wi-Fi.';
+        isStandby = null;
+      } finally {
+        clearTimeout(timeout);
+        pending = false;
+        updateStandbyUi(isStandby);
+        syncStatus();
       }
     }
 
     function connectWs() {
+      if (document.hidden || window.pairNeeded) return;
+      if (ws && ws.readyState <= WebSocket.OPEN) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/ws`;
 
@@ -453,7 +526,8 @@
           document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-amber-400';
           document.getElementById('conn-text').textContent = 'Đang kết nối lại...';
           document.getElementById('conn-text').className = 'text-amber-400 font-medium';
-          setTimeout(connectWs, 3000);
+          if (window.pairNeeded) return;
+          setTimeout(syncStatus, 3000);
         };
 
         ws.onmessage = (event) => {
@@ -471,7 +545,7 @@
             if (data.isStandby !== undefined) {
               updateStandbyUi(Boolean(data.isStandby));
             }
-            if (data.type === 'cast_video' && data.video) {
+            if (data.type === 'cast_video' && data.video && !data.isStandby) {
               updateStandbyUi(false);
               updatePlayingInfo(data.video);
             }
@@ -595,7 +669,6 @@
     }
 
     function toggleFullscreen() {
-      fetch('/api/fullscreen', { method: 'POST' }).catch(() => {});
       sendControl('toggleFullscreen');
     }
 
@@ -643,49 +716,73 @@
     }
 
     // Continuous status sync with PC (polling every 2s as backup for WebSocket)
-    function syncStatus() {
-      fetch('/api/status')
-        .then(r => r.json())
-        .then(d => {
-          if (d.isStandby !== undefined) updateStandbyUi(Boolean(d.isStandby));
-          if (d.currentVideo && !d.isStandby) updatePlayingInfo(d.currentVideo);
-          if (d.pairingCode) document.getElementById('tv-code-display').textContent = d.pairingCode;
-        })
-        .catch(() => {});
+    let syncing = false;
+    async function syncStatus() {
+      if (syncing || pending || document.hidden) return;
+      syncing = true;
+      const start = revision;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      try {
+        const r = await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
+          if (r.status === 401) {
+            window.pairNeeded = true;
+            window.dispatchEvent(new Event('tvpc-lock'));
+            return;
+          }
+        const d = await r.json();
+        if (!r.ok || typeof d.isStandby !== 'boolean') throw Error();
+          connectWs();
+        if (start !== revision) return;
+          needsLaunch = d.mode === 'official-tv' && !d.cdpConnected && !d.isStandby;
+        updateStandbyUi(d.isStandby);
+        if (d.currentVideo && !d.isStandby) updatePlayingInfo(d.currentVideo);
+        if (d.pairingCode) byId('tv-code-display').textContent = d.pairingCode;
+      } catch {
+        if (start === revision) updateStandbyUi(null);
+      } finally {
+        clearTimeout(timeout);
+        syncing = false;
+      }
     }
 
     function initShortcutUrl() {
       const urlBox = document.getElementById('shortcut-url-input');
       if (urlBox) {
-        urlBox.value = `${window.location.origin}/api/hide`;
+          urlBox.value = `${window.location.origin}/remote#hide`;
       }
     }
 
     async function copyShortcutUrl() {
-      const url = `${window.location.origin}/api/hide`;
+      const url = `${window.location.origin}/remote#hide`;
       try {
         await navigator.clipboard.writeText(url);
-        alert('Đã sao chép URL: ' + url + '\n\nBạn có thể dán vào Phím tắt (Shortcuts) trên iPhone để tạo nút 1 chạm Ẩn TV!');
+        alert('Đã sao chép URL. Chọn tác vụ Mở URL trong Phím tắt trên iPhone.');
       } catch {
         prompt('Sao chép link này để dán vào Phím tắt iPhone:', url);
       }
     }
 
+    if (window.isSecureContext && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/remote-sw.js', { scope: '/remote' }).catch(console.warn);
+    }
+    if (navigator.standalone) byId('install').hidden = true;
+    byId('btn-standby').disabled = true;
     initShortcutUrl();
-    syncStatus();
-    setInterval(syncStatus, 2000);
+    const shortcutHide = location.hash === '#hide';
+    window.addEventListener('DOMContentLoaded', async () => {
+      await syncStatus();
+      if (shortcutHide && isStandby === false && confirm('Ẩn TV trên PC?')) setStandby(true);
+    });
+    setInterval(() => { if (!window.pairNeeded) syncStatus(); }, 15000);
 
     // Sync immediately when user unlocks iPhone or switches back to Safari
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         syncStatus();
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          connectWs();
-        }
       }
     });
 
-    connectWs();
   </script>
 </body>
 </html>

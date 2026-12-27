@@ -15,11 +15,7 @@ cd /d "%~dp0"
 curl -s -m 1 -X POST http://127.0.0.1:8547/api/quit >nul 2>&1
 if exist "%~dp0bin\TvWindowManager.exe" "%~dp0bin\TvWindowManager.exe" close >nul 2>&1
 
-powershell -NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*YouTubeTV_Profile*' -or ($_.Name -eq 'node.exe' -and ($_.CommandLine -like '*server.ts*' -or $_.CommandLine -like '*server.mjs*')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
-
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr :8547 ^| findstr LISTENING') do (
-    if not "%%a"=="" if not "%%a"=="0" taskkill /F /PID %%a >nul 2>&1
-)
+timeout /t 2 /nobreak >nul
 
 :: Xoa cache HTTP cu cua profile Kiosk de tranh loi trang man hinh (blank white screen)
 if exist "%TEMP%\YouTubeTV_Profile\Default\Cache" rd /s /q "%TEMP%\YouTubeTV_Profile\Default\Cache" >nul 2>&1

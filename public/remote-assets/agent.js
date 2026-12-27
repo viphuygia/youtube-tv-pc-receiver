@@ -1,0 +1,240 @@
+window.agentView = (() => {
+  const $ = id => document.getElementById(id);
+  const tabs = [...document.querySelectorAll('#sections button')];
+  const names = {install:'Cài đặt',upgrade:'Cập nhật',uninstall:'Gỡ cài đặt',patch:'Cài bản vá'};
+  const fmt = (v, unit='', decimals=0) => Number.isFinite(v) ? v.toFixed(decimals) + unit : '—';
+  const gb = n => fmt(n == null ? null : n / 2**30,' GiB',1);
+  const speed = n => fmt(n == null ? null : n/1e6,' MB/s',2);
+  const temp = n => fmt(n,' °C');
+  const stamp = t => new Date(t).toLocaleString('vi-VN');
+  let api, local, live=false, generation=0, busy=false, page='actions', drives=[], timer, unlocked=false;
+  let packageRequest=0, jobTimer, selected='packages';
+  let watched='', expected=0, screenCount=null, windows=[], lastInventory=0;
+  try {
+    watched=localStorage.getItem('camera.app')||'';
+    expected=Number(localStorage.getItem('camera.screens'))||0;
+  } catch {}
+  $('watchScreens').value=String(expected);
+  function watchStatus() {
+    const notes=[];
+    const found=windows.find(w=>w.name===watched);
+    if (watched) notes.push(watched+' · '+(!found?'Không thấy cửa sổ':found.responding?'Đang phản hồi':'Chưa phản hồi'));
+    if (expected && screenCount!==null) notes.push('Màn hình '+screenCount+'/'+expected);
+    $('watchStatus').textContent=notes.join(' · ');
+    $('watchStatus').className=(watched&&!found?.responding)||(expected&&screenCount!==null&&screenCount<expected)?'warning':'';
+  }
+  $('watchApp').onchange=$('watchScreens').onchange=()=>{
+    watched=$('watchApp').value;expected=Number($('watchScreens').value);
+    try {localStorage.setItem('camera.app',watched);localStorage.setItem('camera.screens',String(expected));} catch {}
+    watchStatus();
+  };
+  function tag(type,text,cls) {
+    const el=document.createElement(type);
+    if (text != null) el.textContent=text;
+    if (cls) el.className=cls;
+    return el;
+  }
+  function line(label,value) {
+    const el=tag('div',null,'line reading');
+    el.append(tag('span',label),tag('b',value));
+    return el;
+  }
+  function gauge(name,value,percent) {
+    const el=tag('div');
+    el.append(tag('small',name),tag('b',value));
+    const meter=tag('progress');
+    meter.max=100;
+    meter.value=Number.isFinite(percent)?percent:0;
+    meter.setAttribute('aria-label',name);
+    el.append(meter);
+    return el;
+  }
+  function error(e) { return e instanceof TypeError ? 'Kiểm tra kết nối với máy tính.' : e.message; }
+  async function call(name,data) {
+    const id=generation;
+    const result=await api('agent/'+name,data);
+    if (!live || generation!==id) throw Error('Phiên đã thay đổi.');
+    return result;
+  }
+  async function sample() {
+    if (!live || document.hidden || busy) return;
+    busy=true;
+    try {
+      const d=await call('metrics');
+      const ram=(1-d.free/d.total)*100;
+      const gpu=d.gpu[0];
+      windows=d.windows||[];
+      if (document.activeElement!==$('watchApp')) {
+        const options=new Set(windows.map(w=>w.name));
+        if(watched) options.add(watched);
+        $('watchApp').replaceChildren(new Option('Không theo dõi',''),...[...options].sort().map(n=>new Option(n,n)));
+        $('watchApp').value=watched;
+      }
+      watchStatus();
+      if ((expected || page==='stats'||page==='storage') && Date.now()-lastInventory>60000)
+        inventory().catch(()=>{screenCount=null;watchStatus();});
+      const load=gpu?.load??d.engine;
+      $('gauges').replaceChildren(gauge('CPU',fmt(d.cpu,'%'),d.cpu),gauge('RAM',fmt(ram,'%'),ram),
+        gauge(gpu?'GPU NVIDIA':'GPU cao nhất',fmt(load,'%'),load),gauge('Nhiệt GPU',temp(gpu?.temp),gpu?.temp));
+      $('measured').textContent=(d.partial?'Thiếu bộ đếm Windows · ':'')+
+        'Cập nhật '+new Date(d.at).toLocaleTimeString('vi-VN')+' · '+gb(d.free)+' RAM trống';
+      $('throughput').replaceChildren(
+        line('Giải mã video · tải cao nhất',fmt(d.decode,'%')),
+        line('Mạng vào / ra',speed(d.rx)+' / '+speed(d.tx)),
+        line('Đọc / ghi đĩa',speed(d.read)+' / '+speed(d.write)),
+        line('Nhiệt CPU',d.temp==null?'Chưa có cảm biến':temp(d.temp)+' · '+d.sensor),
+        line('RAM sử dụng',gb(d.total-d.free)+' / '+gb(d.total)),
+        line('Thời gian chạy',Math.floor(d.uptime/86400)+' ngày '+Math.floor(d.uptime/3600%24)+' giờ'),
+        ...d.gpu.map(g=>line(g.name,'VRAM '+fmt(g.used)+' / '+fmt(g.total)+' MiB · Giải mã '+fmt(g.decode,'%'))));
+      $('processes').replaceChildren(...(d.processes||[]).map(p=>line(p.name+' × '+p.count,gb(p.bytes))));
+    } catch(e) { $('measured').textContent=error(e); }
+    finally { busy=false; }
+  }
+  function retention() {
+    const drive=drives.find(d=>d.drive===$('recordDrive').value);
+    const n=Number($('streams').value), rate=Number($('bitrate').value);
+    if (!drive) return $('retention').textContent='Chưa đọc được ổ ghi hình.';
+    if (!n || !rate || !$('streams').checkValidity() || !$('bitrate').checkValidity())
+      return $('retention').textContent='Kiểm tra số camera và bitrate.';
+    const daily=n*rate*1e6*86400/8;
+    const days=Math.max(0,drive.free-drive.size*0.1)/daily;
+    $('retention').textContent=gb(daily)+'/ngày · Lưu thêm khoảng '+fmt(days,' ngày',2)+
+      ' nếu giữ trống 10% dung lượng ổ. Chưa tính âm thanh và dữ liệu khác.';
+  }
+  for (const field of ['recordDrive','streams','bitrate']) $(field).oninput=retention;
+  async function inventory() {
+    const d=await call('inventory');
+    lastInventory=d.at;screenCount=d.screens.length;watchStatus();
+    $('appSizes').replaceChildren(...d.apps.map(a=>line(a.DisplayName,gb(a.EstimatedSize*1024))));
+    if (!d.apps.length) $('appSizes').textContent='Chưa có dữ liệu kích thước.';
+    $('hardware').replaceChildren(line(d.manufacturer,d.model),line(d.system,'Build '+d.build),
+      line(d.cpu,d.cores+' nhân · '+d.threads+' luồng'),
+      ...d.gpus.map(g=>line(g.Name,'Driver '+g.DriverVersion+(g.CurrentHorizontalResolution?' · '+g.CurrentHorizontalResolution+' × '+g.CurrentVerticalResolution:''))),
+      ...(d.battery==null?[]:[line('Pin',fmt(d.battery,'%'))]));
+    $('displays').replaceChildren(...d.screens.map((s,i)=>line('Màn hình '+(i+1)+(s.primary?' · Chính':''),s.width+' × '+s.height+' · '+s.x+', '+s.y)),
+      tag('small',d.screens.length===1?'Windows chỉ báo một màn hình. Kích thước hiển thị theo tỉ lệ Windows.':'Kích thước theo tỉ lệ Windows. Không thay đổi vị trí cửa sổ.'));
+    const volumes=d.volumes.map(v=>{
+      const el=tag('div',null,'volume');
+      el.append(line(v.drive+(v.physical?'':' · Ổ ảo hoặc chưa xác định'),v.size?gb(v.free)+' trống / '+gb(v.size):gb(v.capacity)+' · Chưa đọc được'));
+      if (v.size) {
+        const bar=tag('progress');bar.max=100;bar.value=100*(1-v.free/v.size);
+        bar.setAttribute('aria-label',v.drive+' đã dùng');
+        el.append(bar);
+        if (bar.value>90) el.append(tag('small','Còn dưới 10% dung lượng.','warning'));
+      }
+      return el;
+    });
+    $('volumes').replaceChildren(...d.physical.map(p=>line(p.name,gb(p.size)+' · '+p.health+' · '+(p.temp?temp(p.temp):'Chưa có nhiệt độ'))),...volumes);
+    drives=d.volumes.filter(v=>v.physical && v.size && v.free!=null);
+    const current=$('recordDrive').value;
+    $('recordDrive').replaceChildren(...drives.map(d=>new Option(d.drive,d.drive)));
+    if(drives.some(d=>d.drive===current)) $('recordDrive').value=current;
+    retention();
+  }
+  async function jobs() {
+    clearTimeout(jobTimer);
+    const result=await call('jobs');
+    unlocked=result.unlocked;
+    $('permitLocal').hidden=!local;
+    $('permitPhone').hidden=local||unlocked;
+    $('policy').textContent=unlocked?'Xác nhận từng gói. Trình cài đặt có thể yêu cầu quyền trên PC hoặc gián đoạn ứng dụng.':
+      'Để thay đổi phần mềm, lấy mã tại Máy tính → Phần mềm trên PC. Bạn vẫn có thể xem và tìm kiếm.';
+    $('jobLog').textContent=result.jobs.map(j=>stamp(j.time)+' · '+names[j.op]+' '+j.name+' · '+j.state).join('\n')||'Chưa thực hiện bảo trì trong phiên này.';
+    $('jobStatus').textContent=result.jobs.length?result.jobs[0].name+' · '+result.jobs[0].state:'';
+    if (result.active && live && !document.hidden && ['programs','logs'].includes(page))
+      jobTimer=setTimeout(()=>jobs().catch(e=>$('jobStatus').textContent=error(e)),4000);
+    return result;
+  }
+  $('permit').onclick=async()=>{
+    try {
+      const d=await call('authorize');
+      clearTimeout(timer);
+      $('permitCode').textContent=d.code+' · Một lần trong 2 phút';
+      timer=setTimeout(()=>$('permitCode').textContent='',120000);
+    } catch(e){$('jobStatus').textContent=error(e);}
+  };
+  $('permitPhone').onsubmit=async event=>{
+    event.preventDefault();
+    try {
+      await call('unlock',{code:$('maintDigits').value});
+      $('maintDigits').value='';
+      await jobs();
+    } catch(e) { $('jobStatus').textContent=error(e); }
+  };
+  function packageRow(it) {
+    const row=tag('div',null,'package');
+    row.append(tag('b',it.name),tag('small',it.patch || it.eligible!==undefined ?
+      (it.size?gb(it.size)+' tối đa · ':'')+(it.patch?'Sẵn sàng':'Kiểm tra trực tiếp trong Windows Update'):
+      it.id+' · '+it.version+(it.available?' → '+it.available:'')));
+    for (const [op,title] of Object.entries(names)) {
+      if (!it[op]) continue;
+      const btn=tag('button',title);
+      btn.onclick=async()=>{
+        btn.disabled=true;
+        try {
+          const d=await jobs();
+          if (!d.unlocked || d.active) throw Error(d.active?'Hãy đợi tác vụ hiện tại hoàn tất.':'Nhập mã bảo trì ở đầu danh sách trước.');
+          if (!confirm(title+' '+it.name+' ('+it.id+')?\nThao tác có thể làm gián đoạn camera.'+
+              (op==='uninstall'?' Dữ liệu ứng dụng có thể bị xóa.':''))) return;
+          await call('execute',{key:it[op],confirm:it.id});
+          row.querySelectorAll('button').forEach(b=>b.remove());
+          await jobs();
+          $('jobStatus').scrollIntoView({block:'center'});
+        } catch(e) { $('jobStatus').textContent=error(e);$('jobStatus').scrollIntoView({block:'center'}); }
+        finally { btn.disabled=false; }
+      };
+      row.append(btn);
+    }
+    return row;
+  }
+  async function list(mode) {
+    const id=++packageRequest;
+    selected=mode;
+    $('packages').replaceChildren();
+    $('packageStatus').textContent=mode==='patches'?'Đang quét Windows Update…':'Đang đọc WinGet…';
+    try {
+      const d=await call(mode==='upgrades'?'packages':mode,{query:$('findApp').value});
+      if (id!==packageRequest) return;
+      const items=mode==='upgrades'?d.items.filter(p=>p.available):d.items;
+      const label={patches:'bản vá Windows',upgrades:'bản cập nhật',packages:'ứng dụng WinGet nhận diện',search:'kết quả WinGet'};
+      $('packageStatus').textContent=items.length+' '+label[mode]+(d.reboot?' · Windows yêu cầu khởi động lại.':'');
+      $('packages').replaceChildren(...items.map(packageRow));
+    } catch(e) { if(id===packageRequest) $('packageStatus').textContent=error(e); }
+  }
+  $('installed').onclick=()=>list('packages');
+  $('upgrades').onclick=()=>list('upgrades');
+  $('patches').onclick=()=>list('patches');
+  $('lookup').onsubmit=e=>{e.preventDefault();list('search');};
+  async function show(next) {
+    page=next;
+    for(const b of tabs) {
+      const on=b.dataset.page===page;
+      b.setAttribute('aria-pressed',String(on));
+      $(b.dataset.page).hidden=!on;
+    }
+    try {
+      if (page==='stats'||page==='storage') await inventory();
+      if (page==='programs') await Promise.all([jobs(),list(selected)]);
+      if (page==='logs') {
+        $('eventLog').textContent='Đang đọc nhật ký…';
+        const [d]=await Promise.all([call('events'),jobs()]);
+        $('eventLog').textContent=d.events.map(e=>stamp(e.time)+' · '+e.log+' · '+['','Nghiêm trọng','Lỗi','Cảnh báo'][e.level]+'\n'+e.source+' #'+e.id+' · '+e.text).join('\n\n')||'Không có sự kiện khả dụng.';
+      }
+    } catch(e) { $('notice').textContent=error(e); }
+  }
+  tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
+  let interval;
+  function stop() {
+    generation++;
+    live=false;
+    clearInterval(interval);clearTimeout(jobTimer);clearTimeout(timer);
+    for(const id of ['gauges','measured','permitCode','packages','jobLog','eventLog','jobStatus','hardware','volumes','throughput','processes','displays','appSizes','watchStatus']) $(id).replaceChildren();
+  }
+  return {stop,start(client,admin) {
+    if($('pc').hidden) return;
+    api=client;local=admin;
+    if(!live) {live=true;interval=setInterval(sample,15000);}
+    sample();
+    show(page);
+  }};
+})();
