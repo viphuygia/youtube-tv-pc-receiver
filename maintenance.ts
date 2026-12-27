@@ -141,5 +141,5 @@ export function maintenance(run = apply) {
       uninstall:action==='packages' ? offer(owner,{...it,op:'uninstall'}) : null
     }))};
   }
-  return {request,clear,offer,permit:(owner:string)=>permits.set(owner,Date.now()+900000)};
+  return {request,clear,offer,lock:(owner:string)=>permits.delete(owner),permit:(owner:string)=>permits.set(owner,Date.now()+900000)};
 }

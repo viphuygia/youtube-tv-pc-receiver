@@ -542,16 +542,16 @@
     showTopBar();
   }
 
-  function addPairingPanel() {
+  function addPairingPanel(settings = false) {
     const panel = el('div','pair-pin-panel');
     const row = el('div','pair-pin-row');
-    row.appendChild(el('strong','','Ghép đôi iPhone'));
-    const button = el('button','btn-primary pair-pin-button','Tạo PIN');
+    row.appendChild(el('strong','',settings?'Cho phép sửa cài đặt · 15 phút':'Ghép đôi iPhone'));
+    const button = el('button','btn-primary pair-pin-button'+(settings?' settings-pin-button':''),settings?'Mã cài đặt':'Tạo PIN');
     button.type='button';
     row.appendChild(button);
     const output = el('div','pair-pin-output');
     output.setAttribute('role','status');
-    panel.append(row,output,el('div','pair-pin-help','Nhập 6 số vào TV PC trên iPhone. Chỉ ghép đôi thiết bị bạn tin cậy.'));
+    panel.append(row,output,el('div','pair-pin-help',settings?'Nhập mã trong Máy tính → Cài đặt trên iPhone đã ghép đôi. Mã cho phép đổi tác vụ và PIN bảo trì.':'Nhập 6 số vào TV PC trên iPhone. Chỉ ghép đôi thiết bị bạn tin cậy.'));
     ui.modalCard.appendChild(panel);
   }
 
@@ -574,6 +574,7 @@
     if (state.activeModal === 'pin') {
       ui.modalCard.appendChild(el('h2', 'modal-title', 'PIN ghép đôi iPhone'));
       addPairingPanel();
+      addPairingPanel(true);
       return;
     }
     if (state.activeModal === 'display') {
@@ -634,6 +635,7 @@
 
     if (state.activeModal === 'settings') {
       ui.modalCard.appendChild(el('h2', 'modal-title', '⚙️ Cài đặt TV PC'));
+      addPairingPanel(true);
       addPairingPanel();
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Tự động thu nhỏ TV khi âm lượng giảm về 0% (sau 1.5s an toàn) và chạy ứng dụng/script Windows tùy chọn.'));
 
@@ -643,6 +645,7 @@
         customDeviceName: state.deviceName || ''
       };
 
+      const original = {...draft};
       const form = el('div', 'settings-form');
 
       const attachInputGuards = (inputEl) => {
@@ -700,7 +703,12 @@
       inputZero.type = 'text';
       inputZero.className = 'text-input';
       inputZero.placeholder = 'VD: notepad.exe hoặc C:\\Scripts\\hide.bat';
-      inputZero.value = draft.onZeroVolume || '';
+      const bindTask=(input,key)=>{
+        const name=draft.taskNames?.[draft[key]];
+        if (name) input.placeholder='Tác vụ · '+name;
+        else input.value=draft[key]||'';
+      };
+      bindTask(inputZero,'onZeroVolume');
       attachInputGuards(inputZero);
       inputZero.addEventListener('input', () => { draft.onZeroVolume = inputZero.value; });
       const browseZeroBtn = el('button', 'btn-secondary', '📁 Chọn...');
@@ -711,8 +719,8 @@
       const testZeroBtn = el('button', 'btn-secondary', 'Chạy thử');
       testZeroBtn.type = 'button';
       testZeroBtn.addEventListener('click', () => {
-        if (!inputZero.value.trim()) return;
-        bridgeSend({ type: 'test_automation', trigger: 'zero_volume', command: inputZero.value.trim() });
+        if (!draft.onZeroVolume.trim()) return;
+        bridgeSend({ type: 'test_automation', trigger: 'zero_volume', command: draft.onZeroVolume.trim() });
       });
       row1.appendChild(inputZero);
       row1.appendChild(browseZeroBtn);
@@ -746,7 +754,7 @@
       inputWake.type = 'text';
       inputWake.className = 'text-input';
       inputWake.placeholder = 'VD: C:\\Scripts\\wake.bat (có thể để trống)';
-      inputWake.value = draft.onWake || '';
+      bindTask(inputWake,'onWake');
       attachInputGuards(inputWake);
       inputWake.addEventListener('input', () => { draft.onWake = inputWake.value; });
       const browseWakeBtn = el('button', 'btn-secondary', '📁 Chọn...');
@@ -757,8 +765,8 @@
       const testWakeBtn = el('button', 'btn-secondary', 'Chạy thử');
       testWakeBtn.type = 'button';
       testWakeBtn.addEventListener('click', () => {
-        if (!inputWake.value.trim()) return;
-        bridgeSend({ type: 'test_automation', trigger: 'wake', command: inputWake.value.trim() });
+        if (!draft.onWake.trim()) return;
+        bridgeSend({ type: 'test_automation', trigger: 'wake', command: draft.onWake.trim() });
       });
       row2.appendChild(inputWake);
       row2.appendChild(browseWakeBtn);
@@ -790,7 +798,7 @@
       const saveBtn = el('button', 'btn-primary', 'Lưu cấu hình');
       saveBtn.type = 'button';
       saveBtn.addEventListener('click', () => {
-        state.automationSettings = {
+        const nextSettings = {
           defaultVolume: draft.defaultVolume,
           onZeroVolume: draft.onZeroVolume.trim(),
           onWake: draft.onWake.trim(),
@@ -799,7 +807,9 @@
           pauseOnHide: Boolean(draft.pauseOnHide)
         };
         const nextName = draft.customDeviceName.trim();
-        bridgeSend({ type: 'save_automation', settings: state.automationSettings, customDeviceName: nextName });
+        const changed=Object.fromEntries(Object.entries(nextSettings).filter(([key,value])=>original[key]!==value));
+        state.automationSettings={...state.automationSettings,...changed};
+        bridgeSend({ type:'save_automation', settings:changed, customDeviceName:nextName===original.customDeviceName?undefined:nextName });
         closeModal();
       });
       footer.appendChild(cancelBtn);
@@ -810,7 +820,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.5.4 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.6.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');

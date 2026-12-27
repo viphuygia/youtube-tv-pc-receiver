@@ -10,14 +10,85 @@ window.agentView = (() => {
   let api, local, live=false, generation=0, busy=false, page='actions', drives=[], timer, unlocked=false;
   let packageRequest=0, jobTimer, selected='packages';
   const switches=['collapseOnZeroVolume','pauseOnHide','restoreOnWake'];
-  let current;
+  let current, editable=false, editTimer;
+  const bindings=['onWake','onZeroVolume'];
+  function editState(allowed) {
+    editable=allowed;
+    $('settingsAccess').hidden=local;
+    $('settingsUnlock').hidden=allowed;
+    $('lockSettings').hidden=$('forgetOthers').hidden=!allowed;
+    $('permitLocal').hidden=!allowed;
+    $('permit').hidden=!local;
+    $('testHide').disabled=$('testWake').disabled=$('saveTV').disabled=!allowed;
+    if (!allowed) { $('pinForm').reset(); $('pinNote').textContent=''; }
+    bootButton();
+  }
+  function refreshTasks() { window.dispatchEvent(new Event('tvpc-task-refresh')); }
+  $('settingsUnlock').onsubmit=async event=>{
+    event.preventDefault();
+    const code=$('settingsDigits').value;
+    $('settingsDigits').value='';
+    try {
+      await call('settings-unlock',{code});
+      await jobs();
+      refreshTasks();
+    } catch(e) { $('accessNote').textContent=error(e); }
+  };
+  $('lockSettings').onclick=async()=>{
+    try { await call('settings-lock'); await jobs(); refreshTasks(); $('bootNote').textContent=''; }
+    catch(e) { $('accessNote').textContent=error(e); }
+  };
+  $('forgetOthers').onclick=async()=>{
+    if (!confirm('Ngắt tất cả điện thoại khác? Các máy đó cần ghép đôi lại.')) return;
+    try { await call('forget-others'); $('accessNote').textContent='Đã ngắt các điện thoại khác.'; }
+    catch(e) { $('accessNote').textContent=error(e); }
+  };
+  let dirty=false, syncId=0;
+  $('tvPreferences').addEventListener('input',()=>{dirty=true;});
+  $('reloadSettings').onclick=()=>{
+    if (!dirty || confirm('Bỏ thay đổi chưa lưu và đồng bộ lại từ PC?')) show('preferences');
+  };
+  window.addEventListener('tvpc-preferences',async()=>{
+    if (!live || page!=='preferences' || $('tvPreferences').hidden) return;
+    if ($('saveTV').disabled && editable) return;
+    const id=++syncId;
+    try {
+      const state=await call('preferences');
+      if (id!==syncId || page!=='preferences') return;
+      if (dirty || $('bootMode').value!==current?.startup) {
+        $('tvNote').textContent='Cài đặt trên PC đã đổi. Đồng bộ lại để xem trước khi lưu.';
+        return;
+      }
+      fillSettings(state);
+    } catch(e) { $('tvNote').textContent=error(e); }
+  });
+  for (const [button,key,fixed] of [['testHide','onZeroVolume','zero_volume'],['testWake','onWake','wake']]) {
+    $(button).onclick=async()=>{
+      const value=$(key).value;
+      if (!value) { $('tvNote').textContent='Chọn một tác vụ để thử.'; return; }
+      if (!confirm('Chạy thử trên PC? '+$(key).selectedOptions[0].textContent)) return;
+      try {
+        const result=await api('run',{id:value==='local'?fixed:value});
+        $('tvNote').textContent=result.name+' · '+result.state;
+      } catch(e) { $('tvNote').textContent=error(e); }
+    };
+  }
   function bootButton() {
-    $('applyBoot').disabled=!unlocked || $('bootMode').disabled || $('bootMode').value===current?.startup;
+    $('applyBoot').disabled=!editable || !unlocked || $('bootMode').disabled || $('bootMode').value===current?.startup;
   }
   $('defaultVolume').oninput=()=>{ $('levelText').textContent=$('defaultVolume').value+'%'; };
   function fillSettings(state) {
+    dirty=false;
+    syncId++;
     $('defaultVolume').value=state.defaultVolume;
     $('defaultVolume').oninput();
+    for(const key of bindings) {
+      const select=$(key);
+      select.replaceChildren(new Option('Không chạy',''));
+      if (state[key]==='local') select.add(new Option('Đã cấu hình riêng trên PC','local'));
+      for (const task of state.taskOptions) select.add(new Option(task.name,task.id));
+      select.value=state[key];
+    }
     current=state;
     $('bootMode').value=state.startup;
     $('bootMode').disabled=!['off','remote','tv'].includes(state.startup);
@@ -45,14 +116,16 @@ window.agentView = (() => {
   };
   $('tvPreferences').onsubmit=async event=>{
     event.preventDefault();
+    syncId++;
     const changes={};
+    for (const key of bindings) if ($(key).value!==current[key]) changes[key]=$(key).value;
     const volume=Number($('defaultVolume').value);
     if(volume!==current.defaultVolume) changes.defaultVolume=volume;
     for(const key of switches) if($(key).checked!==current[key]) changes[key]=$(key).checked;
     if($('castName').value!==current.name) changes.name=$('castName').value;
     if($('targetScreen').value!==current.display) changes.display=$('targetScreen').value;
     if(!Object.keys(changes).length) { $('tvNote').textContent='Không có thay đổi.'; return; }
-    const button=event.target.querySelector('button');
+    const button=$('saveTV');
     button.disabled=true;
     $('tvNote').textContent='Đang lưu…';
     try {
@@ -63,7 +136,7 @@ window.agentView = (() => {
       bootButton();
       $('tvNote').textContent='Đã lưu cài đặt TV.';
     } catch(e) { $('tvNote').textContent=error(e); }
-    finally { button.disabled=false; }
+    finally { button.disabled=!editable; }
   };
   let watched='', expected=0, screenCount=null, windows=[], lastInventory=0;
   try {
@@ -240,7 +313,14 @@ window.agentView = (() => {
     $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN bảo trì':'Đặt PIN bảo trì';
     $('unlockLabel').textContent=result.hasPin?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
     $('maintDigits').maxLength=result.hasPin?12:6;
-    $('permitLocal').hidden=!local;
+    clearTimeout(editTimer);
+    editState(local||result.canEdit);
+    $('accessNote').textContent=result.canEdit&&!local?'Mở đến '+new Date(result.editUntil).toLocaleTimeString('vi-VN'):'';
+    if (!local && result.canEdit) editTimer=setTimeout(()=>{
+      editState(false);
+      $('accessNote').textContent='Đã hết quyền cài đặt.';
+      refreshTasks();
+    },result.editRemaining+100);
     $('permitPhone').hidden=local||unlocked;
     bootButton();
     $('policy').textContent=unlocked?'Xác nhận từng gói. Trình cài đặt có thể yêu cầu quyền trên PC hoặc gián đoạn ứng dụng.':
@@ -363,6 +443,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    clearTimeout(editTimer);
     generation++;
     live=false;
     updateTarget='';

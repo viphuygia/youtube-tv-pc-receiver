@@ -36,6 +36,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   app.use(express.json());
   const calls = [];
   const receiver = installPcActions(app, {
+    control:()=>{},
     setStartup:async mode=>mode,
     update:async target=>target ? {applied:target} : {latestCommit:'abc1234'},
     preferences:async()=>({startup:'off'}),
@@ -103,10 +104,39 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,200);
   assert.equal((await phone('agent/unlock',{code:maintenance.code})).statusCode,403);
   assert.equal((await phone('agent/jobs')).unlocked,true);
+  const edit=code=>phone('agent/settings-unlock',{code});
+  const settings=()=>receiver.issuePin(reason=>ended.push(reason),'settings');
+  assert.equal((await phone('agent/startup',{mode:'remote'})).statusCode,403);
+  assert.equal((await phone('agent/save-preferences',{})).statusCode,403);
+  assert.equal((await phone('preset',{name:'A',control:'play'})).statusCode,401);
+  assert.equal((await edit(receiver.issuePin())).statusCode,403);
+  const expired=settings();
+  for(let i=0;i<5;i++) assert.equal((await edit('000000')).statusCode,403);
+  assert.equal((await edit(expired)).statusCode,403);
+  const otp=settings();
+  assert.equal((await post('pair',{code:otp})).statusCode,403);
+  assert.equal((await post('agent/settings-unlock',{code:otp})).statusCode,401);
+  assert.equal((await edit(otp)).statusCode,200);
+  assert.equal((await edit(otp)).statusCode,403);
+  assert.equal((await phone('agent/jobs')).canEdit,true);
+  assert.equal((await phone('agent/save-preferences',{})).statusCode,200);
+  assert.equal((await phone('add',{file:'not-approved.exe'})).statusCode,400);
+  assert.equal((await phone('add')).statusCode,200);
+  assert.equal((await phone('preset',{name:'Test',control:'unknown'})).statusCode,400);
+  assert.equal((await phone('preset',{name:'Test',control:'setVolume',volume:0})).statusCode,400);
+  assert.equal((await phone('preset',{name:'Test',control:'setVolume',volume:15})).statusCode,200);
+  const preset=(await phone('list')).tasks.at(-1);
+  assert.equal(preset.name,'Test');
+  assert.equal((await phone('rename',{id:preset.id,name:'Quiet'})).statusCode,200);
+  assert.equal((await phone('list')).tasks.at(-1).name,'Quiet');
+  assert.equal((await phone('remove',{id:preset.id})).statusCode,200);
   assert.equal((await phone('agent/startup',{mode:'custom'})).statusCode,400);
   assert.equal((await phone('agent/startup',{mode:'remote'})).mode,'remote');
   assert.equal((await update('main')).statusCode,400);
   assert.equal((await update('abc1234')).applied,'abc1234');
+  assert.equal((await phone('agent/settings-lock')).statusCode,200);
+  assert.equal((await phone('agent/jobs')).canEdit,false);
+  assert.equal((await phone('agent/jobs')).unlocked,false);
   const fixed = '03849215';
   const changePin = pin=>post('agent/maintenance-pin',{pin},true);
   assert.equal((await phone('agent/maintenance-pin',{pin:fixed})).statusCode,403);
@@ -144,6 +174,13 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   }
   await post('remove',{id:tasks[2].id},true);
   assert.equal((await phone('list')).tasks.length,2);
+  const second=(await post('pair',{code:receiver.issuePin()})).cookie.split(';')[0];
+  assert.equal((await edit(settings())).statusCode,200);
+  assert.equal((await post('agent/save-preferences',{},false,second)).statusCode,403);
+  assert.equal((await post('agent/forget-others',{},false,second)).statusCode,403);
+  assert.equal((await phone('agent/forget-others')).statusCode,200);
+  assert.equal((await post('list',{},false,second)).statusCode,401);
+  assert.equal((await phone('list')).canEdit,true);
   await post('revoke',{},true);
   assert.equal((await phone('list')).statusCode,401);
 });

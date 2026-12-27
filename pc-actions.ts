@@ -8,7 +8,9 @@ import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
 import { maintenance } from './maintenance.ts';
 
-type Task = { id: string; file: string };
+const controls = ['mute','unMute','play','pause','setVolume'] as const;
+type Control = typeof controls[number];
+type Task = { id: string; file: string; name?:string; control?:Control; volume?:number };
 function derivePin(pin: string, salt: string) {
   return new Promise<Buffer>((resolve,reject) => {
     scrypt(pin,salt,32,(err,key)=>err ? reject(err) : resolve(key));
@@ -25,6 +27,7 @@ type Options = {
   onChange?: () => void;
   preferences?: (changes?: Record<string,unknown>) => Promise<unknown>;
   update?: (target?:string) => Promise<unknown>;
+  control?: (action:Control,volume?:number)=>void;
   setStartup?: (mode:'off'|'remote'|'tv') => Promise<string>;
 };
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
@@ -71,6 +74,10 @@ export async function startTask(file: string, activity: Activity) {
 export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
   let pinAttempts: number[] = [];
+  let scope: 'pair'|'settings' = 'pair';
+  const settingsSessions = new Map<string,number>();
+  const canEdit = (owner:string)=>owner==='local' || (settingsSessions.get(owner)||0)>Date.now();
+  const taskName = (t:Task)=>t.name || path.basename(t.file);
   let maintenanceCode = '', maintenanceDeadline = 0, guesses = 0;
   let code = '', expires = 0, attempts = 0, busy = false, lastRun = 0;
   const history: Activity[] = [];
@@ -85,11 +92,15 @@ export function installPcActions(app: Express, options: Options) {
     const key = fingerprint(req);
     return saved.devices.some(d => d.key === key && d.expires > Date.now());
   };
-  function save(config: Config) {
+  function save(config: Config, keepOwner?:string) {
     fs.writeFileSync(options.config + '.tmp', JSON.stringify(config), { mode: 0o600 });
     fs.renameSync(options.config + '.tmp', options.config);
     saved = config;
     manager.clear();
+    for (const owner of settingsSessions.keys()) {
+      if (owner!==keepOwner || !canEdit(owner)) settingsSessions.delete(owner);
+      else manager.permit(owner);
+    }
     maintenanceCode = '';
     options.onChange?.();
   }
@@ -109,6 +120,7 @@ export function installPcActions(app: Express, options: Options) {
       const data = load();
       const action = req.path;
       if (action === '/pair') {
+        if (scope!=='pair') return fail(403,'Dùng PIN ghép đôi trên TV.');
         if (!code || Date.now() >= expires || attempts >= 5) return fail(403, 'Hãy tạo PIN mới trên TV hoặc PC.');
         attempts++;
         if (req.body?.code !== code) {
@@ -142,20 +154,47 @@ export function installPcActions(app: Express, options: Options) {
       if (!local && !paired(req)) {
         return fail(401, 'Cần ghép đôi với PC.');
       }
+      const owner = local ? 'local' : fingerprint(req);
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
-        const owner = local ? 'local' : fingerprint(req);
+        if (command==='settings-unlock' && !local) {
+          if (scope!=='settings' || !code || Date.now()>=expires || attempts>=5)
+            return fail(403,'Trên TV chọn Cài đặt → Mã cài đặt để lấy mã mới.');
+          if (req.body?.code!==code) {
+            if (++attempts>=5) { code=''; endPin('locked'); }
+            return fail(403,'Mã cài đặt không đúng.');
+          }
+          code='';
+          endPin('authorized');
+          settingsSessions.set(owner,Date.now()+900000);
+          manager.permit(owner);
+          return res.json({ok:true});
+        }
+        if (command==='settings-lock' && !local) {
+          settingsSessions.delete(owner);
+          manager.lock(owner);
+          return res.json({ok:true});
+        }
+        if (['save-preferences','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
+          return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if (command==='forget-others') {
+          data.devices=data.devices.filter(d=>d.key===owner);
+          code=''; endPin('revoked');
+          save(data,owner);
+          return res.json({ok:true});
+        }
         if (command === 'maintenance-pin') {
-          if (!local) return fail(403,'Chỉ đặt PIN trên PC.');
+          if (!local && !paired(req)) return fail(403,'Cần ghép đôi.');
           const pin = req.body?.pin;
           if (pin !== null && (typeof pin !== 'string' || !/^\d{6,12}$/.test(pin)))
             return fail(400,'Dùng từ 6 đến 12 chữ số.');
           const salt = randomBytes(16).toString('hex');
           const digest = pin === null ? null : await derivePin(pin,salt);
+          if (!canEdit(owner) || (!local && !paired(req))) return fail(403,'Phiên đã hết hạn.');
           const fresh = load();
           if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex')};
           else delete fresh.maintenancePin;
-          save(fresh);
+          save(fresh,owner);
           pinAttempts = [];
           return res.json({ok:true});
         }
@@ -211,14 +250,14 @@ export function installPcActions(app: Express, options: Options) {
             command==='events' ? await events() :
             await manager.request(command,req.body,owner,local);
           if (!local && !paired(req)) return fail(401,'Cần ghép đôi lại.');
-          if (command==='jobs') return res.json({...result,hasPin:!!saved.maintenancePin});
+          if (command==='jobs') return res.json({...result,hasPin:!!saved.maintenancePin,editUntil:settingsSessions.get(owner)||0,editRemaining:Math.max(0,(settingsSessions.get(owner)||0)-Date.now()),canEdit:canEdit(owner)});
           return res.json(result);
         } catch (err) {
           const msg = err instanceof Error && !('code' in err) && err.message.length < 120 ? err.message : 'Không đọc được dữ liệu Windows.';
           return fail(400,msg);
         }
       }
-      if (!local && !['/list', '/run'].includes(action)) return fail(401, 'Cần quyền quản trị trên PC.');
+      if (!local && !['/list', '/run'].includes(action) && !(canEdit(owner) && ['/add','/remove','/rename','/preset'].includes(action))) return fail(401, 'Cần quyền quản trị trên PC.');
       if (action === '/code') {
         return res.json({ code: issuePin() });
       }
@@ -227,11 +266,29 @@ export function installPcActions(app: Express, options: Options) {
         endPin('revoked');
         data.devices = [];
         save(data);
+      } else if (action==='/preset') {
+        const {name,control,volume}=req.body||{};
+        if (!options.control || !controls.includes(control) || typeof name!=='string' || !name.trim() ||
+            name.length>48 || /[\x00-\x1f]/.test(name) || data.tasks.length>=100)
+          return fail(400,'Tên hoặc thao tác không hợp lệ. Tối đa 100 tác vụ.');
+        if (control==='setVolume' && (!Number.isInteger(volume)||volume<1||volume>100))
+          return fail(400,'Chọn mức âm lượng từ 1 đến 100%.');
+        data.tasks.push({name:name.trim(),control,volume:control==='setVolume'?volume:undefined,file:'',id:randomUUID()});
+        save(data,owner);
+      } else if (action === '/rename') {
+        const task=data.tasks.find(t=>t.id===req.body?.id);
+        const name=req.body?.name;
+        if (!task || typeof name!=='string' || !name.trim() || name.length>48 || /[\x00-\x1f]/.test(name))
+          return fail(400,'Tên tác vụ cần từ 1 đến 48 ký tự.');
+        data.tasks=data.tasks.map(t=>t===task ? {...t,name:name.trim()} : t);
+        save(data,owner);
       } else if (action === '/add') {
+        if (Object.keys(req.body||{}).length) return fail(400,'Chỉ chọn tệp trên PC.');
         if (busy) return fail(409, 'Đang chọn tệp trên PC.');
         busy = true;
         try {
           const selected = await options.pick();
+          if (!canEdit(owner) || (!local && !paired(req))) return fail(403,'Phiên đã hết hạn.');
           const file = selected.path;
           if (selected.error) return fail(400, 'Không mở được cửa sổ chọn tệp.');
           if (file) {
@@ -240,26 +297,33 @@ export function installPcActions(app: Express, options: Options) {
             const fresh = load();
             if (!fresh.tasks.some(t => t.file.toLowerCase() === file.toLowerCase())) {
               fresh.tasks.push({ file, id: randomUUID() });
-              save(fresh);
+              save(fresh,owner);
             }
           }
         } finally { busy = false; }
       } else if (action === '/remove') {
-        data.tasks = data.tasks.filter(t => t.id !== req.body?.id);
-        save(data);
+        const settings=await options.settings();
+        const task=data.tasks.find(t=>t.id===req.body?.id);
+        if (!task) return fail(404,'Không tìm thấy tác vụ.');
+        if ([settings.onWake,settings.onZeroVolume].includes('tvpc-task:'+task.id))
+          return fail(409,'Hãy bỏ liên kết trong Cài đặt trước khi gỡ tác vụ.');
+        if (!canEdit(owner) || saved.tasks.some(t=>!data.tasks.includes(t))) return fail(409,'Tải lại danh sách tác vụ.');
+        const fresh=load();
+        fresh.tasks=fresh.tasks.filter(t=>t.id!==task.id);
+        save(fresh,owner);
       } else if (action === '/list' || action === '/run') {
         const settings = await options.settings();
         const tasks = [
           { id: 'zero_volume', name: 'Tác vụ khi ẩn TV', enabled: !!settings.onZeroVolume },
           { id: 'wake', name: 'Tác vụ khi bật TV', enabled: !!settings.onWake },
-          ...data.tasks.map(t => ({ id: t.id, name: path.basename(t.file), enabled: true }))
+          ...data.tasks.map(t => ({ id: t.id, name: taskName(t), enabled: true }))
         ];
         if (!local && !paired(req)) return fail(401, 'Cần ghép đôi lại.');
         if (action === '/list') {
           const status = [os.hostname(), options.status(),
             'RAM trống ' + (os.freemem() / 2**30).toFixed(1) + ' GB',
             'TV PC chạy ' + Math.floor(process.uptime() / 60) + ' phút'].join(' · ');
-          return res.json({ local, tasks, status, history, count: data.devices.filter(d => d.expires > Date.now()).length });
+          return res.json({ local, canEdit:canEdit(owner), tasks, status, history, count: data.devices.filter(d => d.expires > Date.now()).length });
         }
         const task = tasks.find(t => t.id === req.body?.id && t.enabled);
         if (!task) return fail(404, 'Tác vụ chưa được cấu hình.');
@@ -274,7 +338,11 @@ export function installPcActions(app: Express, options: Options) {
             if (!result.success) throw Error();
             entry.state = 'Đã gửi lệnh';
           } else {
-            await startTask(data.tasks.find(t => t.id === task.id)!.file, entry);
+            const chosen=data.tasks.find(t=>t.id===task.id)!;
+            if (chosen.control && controls.includes(chosen.control) && options.control) {
+              options.control(chosen.control,chosen.volume);
+              entry.state='Đã gửi lệnh';
+            } else await startTask(chosen.file,entry);
           }
           return res.json(entry);
         } catch {
@@ -293,7 +361,8 @@ export function installPcActions(app: Express, options: Options) {
     notify = undefined;
     callback?.(reason);
   }
-  function issuePin(onEnd?: (reason:string)=>void) {
+  function issuePin(onEnd?: (reason:string)=>void, purpose:'pair'|'settings'='pair') {
+    scope=purpose;
     endPin('replaced');
     notify = onEnd;
     const previous = code;
@@ -304,5 +373,8 @@ export function installPcActions(app: Express, options: Options) {
     expiration.unref();
     return code;
   }
-  return Object.assign(paired,{ issuePin });
+  return Object.assign(paired,{ issuePin,
+    taskOptions:()=>saved.tasks.filter(t=>t.file).map(t=>({id:t.id,name:taskName(t)})),
+    taskFile:(id:string)=>saved.tasks.find(t=>t.id===id)?.file
+  });
 }

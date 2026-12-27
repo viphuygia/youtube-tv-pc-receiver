@@ -71,6 +71,12 @@
     const run = button(t.enabled ? 'Chạy ngay' : 'Chưa cài', () => execute(t));
     run.disabled = !t.enabled;
     line.append(label, run);
+    if (local && index>=2) line.append(button('Đổi tên',async()=>{
+      const name=prompt('Tên tác vụ',t.name)?.trim();
+      if (!name || name===t.name) return;
+      await api('rename',{id:t.id,name});
+      await refresh();
+    }));
     if (local && index >= 2) line.append(button('Gỡ', async () => {
       if (!confirm('Gỡ ' + t.name + ' khỏi remote? Tệp vẫn còn trên PC.')) return;
       await api('remove', { id: t.id });
@@ -86,13 +92,17 @@
     $('activity').textContent = history.map(format).join('\n\n') || 'Chưa chạy tác vụ nào trong phiên này.';
   }
 
-  async function refresh() {
+  $('manageTasks').onclick=()=>document.querySelector('[data-page="preferences"]').click();
+  window.addEventListener('tvpc-task-refresh',()=>attempt(()=>refresh(true)));
+  async function refresh(tasksOnly=false) {
     const d = await api('list');
     if (window.pairNeeded) return location.reload();
     tasks = d.tasks;
     $('workspace').hidden = false;
     $('pair').hidden = true;
-    $('addTask').hidden = $('devices').hidden = !d.local;
+    $('presetPanel').hidden=$('addTask').hidden=!d.canEdit;
+    $('manageTasks').hidden=d.canEdit;
+    $('devices').hidden = !d.local;
     if (d.local && !$('pairQR').src) {
       fetch('/api/remote-qr').then(r => r.json()).then(({url, qr}) => {
         $('pairURL').textContent = url;
@@ -103,11 +113,11 @@
     $('forget').hidden = d.local;
     $('count').textContent = d.count + ' thiết bị';
     $('health').textContent = d.status.split(' · ').slice(0,3).join(' · ');
-    window.agentView.start(api, d.local);
-    $('tasks').replaceChildren(...tasks.map((t, i) => row(t, i, d.local)));
+    if (!tasksOnly) window.agentView.start(api, d.local);
+    $('tasks').replaceChildren(...tasks.map((t, i) => row(t, i, d.canEdit)));
     if (tasks.some(t => !t.enabled)) {
       const note = document.createElement('p');
-      note.textContent = 'Cài tác vụ ẩn và bật trong phần tự động hóa trên TV. Chạy ngay chỉ chạy tác vụ, giữ nguyên trạng thái TV.';
+      note.textContent = 'Chọn tác vụ ẩn và bật trong Cài đặt → Tự động hóa. Chạy ngay chỉ chạy tác vụ, giữ nguyên trạng thái TV.';
       $('tasks').append(note);
     }
     renderHistory(d.history);
@@ -178,9 +188,28 @@
       location.reload();
     });
   };
+  $('presetControl').onchange=()=>{
+    $('presetVolume').disabled=$('presetLevel').hidden=$('presetControl').value!=='setVolume';
+  };
+  $('presetForm').onsubmit=event=>{
+    event.preventDefault();
+    attempt(async()=>{
+      const submit=event.target.querySelector('button');
+      submit.disabled=true;
+      try {
+        await api('preset',{name:$('presetName').value,control:$('presetControl').value,volume:Number($('presetVolume').value)});
+        $('presetForm').reset();
+        $('presetControl').onchange();
+        $('presetPanel').open=false;
+        await refresh();
+        $('notice').textContent='Đã tạo nút trong danh sách tác vụ.';
+      } finally { submit.disabled=false; }
+    });
+  };
   $('addTask').onclick = () => attempt(async () => {
     $('notice').textContent = 'Chỉ chọn tệp bạn tin cậy trong cửa sổ Windows.';
-    await api('add');
+    $('addTask').disabled=true;
+    try { await api('add'); } finally { $('addTask').disabled=false; }
     $('notice').textContent = '';
     await refresh();
   });

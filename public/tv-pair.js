@@ -4,6 +4,7 @@
       !/^\/tv(?:\/|$)/.test(location.pathname) || window.__tvpcShowPin) return;
   let button, output, timer;
   const messages = {
+    authorized:'Đã cấp quyền cài đặt trong 15 phút.',
     paired:'Đã ghép đôi thành công',
     locked:'Đã nhập sai 5 lần. Hãy tạo PIN mới.',
     expired:'PIN đã hết hạn.',
@@ -15,7 +16,7 @@
     clearInterval(timer);
     if (!button) return;
     button.disabled = false;
-    button.textContent = 'Tạo PIN mới';
+    button.textContent = button.classList.contains('settings-pin-button')?'Mã cài đặt':'Tạo PIN mới';
     output.textContent = messages[reason] || messages.offline;
   }
   window.__tvpcShowPin = value => {
@@ -23,7 +24,7 @@
     if (!button?.isConnected) return;
     if (!/^\d{6}$/.test(value)) return finish(value);
     button.disabled = false;
-    button.textContent = 'Tạo PIN mới';
+    button.textContent = button.classList.contains('settings-pin-button')?'Mã cài đặt':'Tạo PIN mới';
     const deadline = Date.now()+120000;
     const digits = document.createElement('strong');
     digits.style.cssText = 'display:block;color:#fff;font:700 clamp(34px,5vw,48px)/1.2 monospace;letter-spacing:.1em;user-select:none';
@@ -49,13 +50,15 @@
       setTimeout(()=>requestPin(root.querySelector('.pair-pin-button')),0);
       return;
     }
-    const trigger = root.querySelector('.pair-pin-button');
+    const trigger = [...root.querySelectorAll('.pair-pin-button')].find(b=>event.composedPath().includes(b));
     if (!trigger || !event.composedPath().includes(trigger) || trigger.disabled) return;
     requestPin(trigger);
   },true);
   function requestPin(trigger) {
     if (!trigger || trigger.disabled) return;
     clearInterval(timer);
+    if (output) output.textContent='';
+    if (button) button.disabled=false;
     button = trigger;
     const slot = trigger.closest('.pair-pin-panel').querySelector('.pair-pin-output');
     if (!outputs.has(slot)) {
@@ -67,6 +70,6 @@
     output.textContent='Đang tạo PIN…';
     button.disabled=true;
     timer=setTimeout(()=>finish('offline'),5000);
-    try { window.__tvpcRequestPin('pair'); } catch { finish('offline'); }
+    try { window.__tvpcRequestPin(trigger.classList.contains('settings-pin-button')?'settings':'pair'); } catch { finish('offline'); }
   }
 })();

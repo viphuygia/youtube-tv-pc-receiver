@@ -1,5 +1,5 @@
 import express from 'express';
-import { installPcActions } from './pc-actions.ts';
+import { installPcActions, startTask } from './pc-actions.ts';
 import { startup } from './startup.ts';
 import http from 'http';
 import https from 'node:https';
@@ -70,7 +70,20 @@ app.use(express.urlencoded({ extended: true }));
 const paired = installPcActions(app, {
   preferences: remotePreferences,
   update: remoteUpdate,
-  setStartup: windowsStartup.change,
+  control:(action,value)=>{
+    if (!LEGACY_LOUNGE_ENABLED && cdpWs?.readyState!==WebSocket.OPEN) throw Error('TV chưa kết nối.');
+    if (action==='setVolume' && validVolume(value)) {
+      currentVolumeLevel=value;
+      isVolumeMuted=false;
+    } else if (action==='mute' || action==='unMute') isVolumeMuted=action==='mute';
+    sendToTvOverlay({type:'control',action,value});
+    broadcastControl({action,value,volume:currentVolumeLevel,isMuted:isVolumeMuted});
+  },
+  setStartup: async mode=>{
+    const result=await windowsStartup.change(mode);
+    broadcastControl({action:'preferencesChanged'});
+    return result;
+  },
   onChange: () => {
     for (const [ws, req] of remoteSockets) if (!paired(req)) ws.close(1008, 'Pair again');
   },
@@ -523,7 +536,8 @@ async function getAutomationSettingsObj() {
   const collapseOnZeroVolume = (await persistentStore.get('automation.collapseOnZeroVolume')) !== false;
   const restoreOnWake = (await persistentStore.get('automation.restoreOnWake')) !== false;
   const pauseOnHide = (await persistentStore.get('automation.pauseOnHide')) !== false;
-  return { defaultVolume:defaultVolume(), onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
+  const taskNames=Object.fromEntries(paired.taskOptions().map(t=>['tvpc-task:'+t.id,t.name]));
+  return { taskNames, defaultVolume:defaultVolume(), onZeroVolume, onWake, collapseOnZeroVolume, restoreOnWake, pauseOnHide };
 }
 
 // This API intentionally omits Windows command strings and file paths.
@@ -532,7 +546,7 @@ async function remotePreferences(changes?: Record<string, unknown>) {
   const displays = await detectDisplays();
   if (changes !== undefined) {
     if (!changes || Array.isArray(changes) || Object.keys(changes).some(k =>
-        !['name','display','defaultVolume',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');
+        !['name','display','defaultVolume','onWake','onZeroVolume',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');
     const values: Record<string, unknown> = {};
     for (const flag of flags) {
       if (!Object.hasOwn(changes,flag)) continue;
@@ -542,6 +556,12 @@ async function remotePreferences(changes?: Record<string, unknown>) {
     if (Object.hasOwn(changes,'defaultVolume')) {
       if (!validVolume(changes.defaultVolume)) throw Error('Âm lượng phải từ 1 đến 100%.');
       values['tv.defaultVolume'] = changes.defaultVolume;
+    }
+    for (const key of ['onWake','onZeroVolume']) {
+      if (!Object.hasOwn(changes,key)) continue;
+      const id=changes[key];
+      if (typeof id!=='string'||(id && !paired.taskFile(id))) throw Error('Tác vụ chưa được PC duyệt.');
+      values['automation.'+key]=id ? 'tvpc-task:'+id : '';
     }
     let name = customDeviceName;
     if (Object.hasOwn(changes,'name')) {
@@ -565,15 +585,22 @@ async function remotePreferences(changes?: Record<string, unknown>) {
       await stopHybridDialServer();
       await startHybridDialServer();
     }
-    await pushCdpStateSync();
+    await syncPreferences();
   }
   const settings = await getAutomationSettingsObj();
+  const binding=(value:string)=>!value ? '' : Object.hasOwn(settings.taskNames,value) ? value.slice('tvpc-task:'.length) : 'local';
   return {
+    taskOptions:paired.taskOptions(),onWake:binding(settings.onWake),onZeroVolume:binding(settings.onZeroVolume),
     name:getEffectiveDeviceName(), display:(await getTargetDisplay())?.deviceName, displays,
     ...Object.fromEntries(flags.map(key=>[key,settings[key]])),
     defaultVolume:settings.defaultVolume,
     startup:await windowsStartup.read()
   };
+}
+
+async function syncPreferences() {
+  broadcastControl({action:'preferencesChanged'});
+  await pushCdpStateSync();
 }
 
 async function pushCdpStateSync() {
@@ -681,7 +708,7 @@ async function handleTvOverlayMessage(msg: any) {
       preferredDisplayDeviceName = target.deviceName;
       await persistentStore.set('tv.preferredDisplay', target.deviceName);
       await moveKioskWindowToDisplay(target);
-      await pushCdpStateSync();
+      await syncPreferences();
     }
     return;
   }
@@ -715,12 +742,12 @@ async function handleTvOverlayMessage(msg: any) {
         await stopHybridDialServer();
         await startHybridDialServer();
       }
-      await pushCdpStateSync();
+      await syncPreferences();
       setTimeout(() => {
         sendToTvOverlay({ type: 'reload' });
       }, 150);
     } else {
-      await pushCdpStateSync();
+      await syncPreferences();
     }
     return;
   }
@@ -823,7 +850,7 @@ async function pollCdpTargets() {
               contextId, expression:`window.__tvpcShowPin(${JSON.stringify(text)})`, silent:true
             });
           };
-          reply(paired.issuePin(reply));
+          reply(paired.issuePin(reply,evt.params.payload==='settings'?'settings':'pair'));
         } else if (evt.id && evt.id === fullscreenRequest && evt.result?.bounds) {
           const {windowId,bounds} = evt.result;
           cdpSend('Browser.setWindowBounds',{windowId,bounds:{
@@ -947,6 +974,12 @@ async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: 
     }
     if (typeof cmd === 'string' && cmd.trim()) {
       const trimmed = cmd.trim();
+      if (trimmed.startsWith('tvpc-task:')) {
+        const file=paired.taskFile(trimmed.slice('tvpc-task:'.length));
+        if (!file) return {success:false,error:'Tác vụ không còn trong danh sách.'};
+        await startTask(file,{time:Date.now(),name:path.basename(file),state:'Đang mở',output:''});
+        return {success:true};
+      }
       const unquoted = trimmed.replace(/^"|"$/g, '');
       const isExistingFile = fs.existsSync(unquoted);
       const isBatchFile = /\.(bat|cmd)$/i.test(unquoted);
@@ -2697,7 +2730,7 @@ app.post('/api/displays/select', async (req, res) => {
   console.log(`[Display Manager] Đã lưu cài đặt màn hình: Màn hình ${target.id} (${target.deviceName}) [${target.x},${target.y}]`);
 
   await moveKioskWindowToDisplay(target);
-  await pushCdpStateSync();
+  await syncPreferences();
 
   broadcastControl({
     action: 'displayChanged',
@@ -2797,7 +2830,7 @@ app.post('/api/settings/automation', requireLocalhost, async (req, res) => {
     }
   }
 
-  await pushCdpStateSync();
+  await syncPreferences();
 
   console.log('[Automation Settings] Đã cập nhật cài đặt tự động hóa thành công:', {
     onZeroVolume,

@@ -85,7 +85,7 @@ body [hidden] { display:none !important; }
 #agent .warning,#pc #retention,#jobStatus { color:#ffd391; }
 #agent label { display:block; flex:1; min-width:0; }
 #agent input,#agent select { margin-top:4px; }
-#agent select { width:100%; background:#111928; color:white; padding:10px; border:1px solid #45526d; border-radius:10px; font-size:16px; margin-bottom:10px; }
+#presetForm select, #agent select { width:100%; background:#111928; color:white; padding:10px; border:1px solid #45526d; border-radius:10px; font-size:16px; margin-bottom:10px; }
 #programs,#logs { padding-top:12px; }
 #programs .line { flex-wrap:wrap; gap:4px 10px; }
 #agent #findApp { flex:1; }
@@ -104,3 +104,12 @@ body [hidden] { display:none !important; }
 #pc #applyBoot:enabled { width:100%; background:#cf1936; color:white; border-radius:12px; }
 #bootAccess { margin:12px 0; }
 @media(max-width:400px) { #gauges {grid-template-columns:repeat(2,1fr);} }
+
+#presetForm label { display:block; padding:6px 0; }
+#settingsAccess { background:#141c2d; padding:4px 14px 12px; border-radius:16px; margin:14px 0; }
+#accessNote:not(:empty) { color:#9cdfc6; padding:6px 0; }
+#pc #settingsDigits { font:600 22px monospace; text-align:center; margin:8px 0; }
+#pc #settingsDigits::placeholder { font:16px system-ui; }
+#pc .task { flex-wrap:wrap; }
+#pc .task b { flex-basis:110px; overflow-wrap:anywhere; }
+#pc #manageTasks, #pc #addTask { width:100%; border:1px solid #374258; border-radius:12px; padding:10px; }

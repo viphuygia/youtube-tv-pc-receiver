@@ -86,7 +86,21 @@
             <button data-page="preferences">Cài đặt</button>
         </nav>
           <section id="preferences" hidden>
-            <h3>Cập nhật TV PC · v1.5.4</h3>
+            <div id="settingsAccess" hidden>
+              <h3>Quyền cài đặt</h3>
+              <form id="settingsUnlock">
+                <label>Trên TV chọn PIN → Mã cài đặt
+                  <input id="settingsDigits" type="password" autocomplete="off" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="6 chữ số trên TV">
+                </label>
+                <small>Dùng một lần trong 2 phút. Quyền sửa cài đặt và bảo trì có hiệu lực 15 phút.</small>
+                <button class="primary">Mở quyền cài đặt</button>
+              </form>
+              <button id="lockSettings" hidden>Khóa cài đặt và bảo trì</button>
+              <div id="accessNote" role="status"></div>
+              <button id="forgetOthers" hidden>Ngắt các điện thoại khác</button>
+            </div>
+            <button id="reloadSettings">Đồng bộ lại từ PC</button>
+            <h3>Cập nhật TV PC · v1.6.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -115,7 +129,12 @@
               <label class="switchRow">Ẩn TV khi kéo âm lượng về 0%<input id="collapseOnZeroVolume" type="checkbox" role="switch"></label>
               <label class="switchRow">Tạm dừng video khi ẩn TV<input id="pauseOnHide" type="checkbox" role="switch"></label>
               <label class="switchRow">Hiện lại cửa sổ khi bật TV<input id="restoreOnWake" type="checkbox" role="switch"></label>
-              <button class="primary">Lưu cài đặt TV</button>
+              <h3>Tự động hóa</h3>
+              <label>Khi ẩn TV<select id="onZeroVolume"></select></label>
+              <label>Khi bật TV<select id="onWake"></select></label>
+              <div class="line"><button type="button" id="testHide">Thử tác vụ ẩn</button><button type="button" id="testWake">Thử tác vụ bật</button></div>
+              <small>Thêm ứng dụng trong Tác vụ. Chọn “Không chạy” để gỡ liên kết.</small>
+              <button id="saveTV" class="primary">Lưu cài đặt TV</button>
             </form>
             <div id="tvNote" role="status"></div>
           </section>
@@ -182,7 +201,21 @@
       </div>
       <div id="actions">
       <div id="tasks"></div>
-      <button id="addTask" hidden>+ Thêm ứng dụng hoặc tập lệnh</button>
+      <button id="manageTasks" hidden>Mở quyền thêm và sửa tác vụ</button>
+      <details id="presetPanel" hidden>
+        <summary>+ Tạo nút điều khiển TV</summary>
+        <form id="presetForm">
+          <label>Tên nút<input id="presetName" maxlength="48" required placeholder="Ví dụ · Âm lượng ban đêm"></label>
+          <label>Thao tác<select id="presetControl">
+            <option value="setVolume">Đặt âm lượng</option>
+            <option value="mute">Tắt tiếng</option><option value="unMute">Bật tiếng</option>
+            <option value="play">Phát video</option><option value="pause">Tạm dừng</option>
+          </select></label>
+          <label id="presetLevel">Âm lượng (%)<input id="presetVolume" type="number" min="1" max="100" required value="20"></label>
+          <button class="primary">Tạo nút</button>
+        </form>
+      </details>
+      <button id="addTask" hidden>+ Thêm tác vụ · Chọn tệp trên PC</button>
       <details id="consolePanel" open>
         <summary>Thao tác nhanh</summary>
         <div id="quickActions">
@@ -496,7 +529,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.5.4 · Điều khiển qua Wi-Fi
+    TV PC v1.6.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script>
@@ -590,6 +623,7 @@
               return;
             }
             if (data.type === 'control') {
+              if (data.action === 'preferencesChanged') window.dispatchEvent(new Event('tvpc-preferences'));
               if (data.action === 'standby') updateStandbyUi(true);
               if (data.action === 'wake') updateStandbyUi(false);
             }
