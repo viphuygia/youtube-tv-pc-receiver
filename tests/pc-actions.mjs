@@ -125,6 +125,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await post('agent/settings-unlock',{code:otp})).statusCode,401);
   assert.equal((await edit(otp)).statusCode,200);
   assert.equal((await phone('agent/desktop',{action:'prepare'})).statusCode,403);
+  assert.equal((await phone('agent/screens')).ready,false);
+  assert.equal((await phone('agent/snapshot',{id:'missing',height:720})).statusCode,403);
   assert.equal((await phone('agent/passkey-create')).statusCode,403);
   assert.equal((await edit(otp)).statusCode,403);
   assert.equal((await phone('agent/jobs')).canEdit,true);
@@ -291,11 +293,14 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   await desktop('restart',{key:(await desktop('prepare')).key});
   await post('agent/settings-lock');
   assert.equal((await post('list')).locked,true);
-  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera'])
+  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera','agent/screens','agent/snapshot'])
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);
   assert.equal((await post('agent/desktop-status')).remaining,0);
+  assert.equal((await post('agent/screens')).ready,true);
+  assert.equal((await post('agent/snapshot',{height:4000,id:'missing'})).status,400);
+  assert.equal((await post('agent/snapshot',{height:720,id:'missing'})).status,409);
   async function relock(){
     assert.equal((await post('agent/settings-lock')).status,200);
     assert.equal((await recover()).status,200);

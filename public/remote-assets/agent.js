@@ -292,9 +292,9 @@ window.agentView = (() => {
     return el;
   }
   function error(e) { return e instanceof TypeError ? 'Kiểm tra kết nối với máy tính.' : e.message; }
-  async function call(name,data) {
+  async function call(name,data,signal) {
     const id=generation;
-    const result=await api('agent/'+name,data);
+    const result=await api('agent/'+name,data,signal);
     if (!live || generation!==id) throw Error('Phiên đã thay đổi.');
     return result;
   }
@@ -540,6 +540,7 @@ window.agentView = (() => {
   $('patches').onclick=()=>list('patches');
   $('lookup').onsubmit=e=>{e.preventDefault();list('search');};
   async function show(next) {
+    window.screenView.stop();
     page=next;
     for(const b of tabs) {
       const on=b.dataset.page===page;
@@ -559,6 +560,7 @@ window.agentView = (() => {
         const [state]=await Promise.all([call('preferences'),jobs()]);
         fillSettings(state);
       }
+      if (page==='snapshots') window.screenView.start(call);
       if (page==='stats'||page==='storage') await inventory();
       if (page==='programs') await Promise.all([jobs(),list(selected)]);
       if (page==='logs') {
@@ -571,6 +573,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    window.screenView.stop();
     window.panel.stop();
     cameraRequest++;
     cameraReady=false;

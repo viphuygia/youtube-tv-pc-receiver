@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
 import { desktop, type DesktopAction } from './desktop.ts';
+import { installScreenShare } from './screen-share.ts';
 import { passkeys, type Passkey } from './passkey.ts';
 import { maintenance } from './maintenance.ts';
 
@@ -99,6 +100,7 @@ export function installPcActions(app: Express, options: Options) {
   const history: Activity[] = [];
   let saved: Config = fs.existsSync(options.config)
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
+  const sharing=installScreenShare(app,()=>!!saved.maintenancePin?.protect);
   const load = (): Config => ({ ...saved, devices: [...saved.devices], tasks: [...saved.tasks] });
   const fingerprint = (req: IncomingMessage) => {
     const token = req.headers.cookie?.match(/(?:^|;\s*)tvpc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -227,6 +229,17 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if(command==='screens'||command==='snapshot'){
+          const ready=!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
+          if(command==='screens') return res.json({local,ready,sources:ready?sharing.list():[]});
+          if(!ready)return fail(403,'Cần HTTPS và PIN bảo vệ để xem màn hình.');
+          const {id,height}=req.body;
+          if(typeof id!=='string'||![720,1080].includes(height))return fail(400,'Nguồn hoặc chất lượng không hợp lệ.');
+          const frame=await sharing.capture(id,height,res);
+          if(!writable()||!saved.maintenancePin?.protect)return expired();
+          if(!frame)return fail(409,'Nguồn bận hoặc đã dừng. Hãy tải lại danh sách.');
+          return res.json({image:'data:image/jpeg;base64,'+frame.toString('base64'),at:Date.now()});
+        }
         if(command==='desktop-status') return res.json({...panel.status(),secure:local||protectedSession(req),canEdit:canEdit(owner)});
         if(command==='desktop'){
           if(!writable()) return expired();
@@ -338,6 +351,7 @@ export function installPcActions(app: Express, options: Options) {
           const fresh = load();
           if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,version:2};
           else delete fresh.maintenancePin;
+          sharing.stop();
           fresh.devices=fresh.devices.map(({credential,...d})=>d);
           delete fresh.pinAttempts;
           code=''; endPin('revoked');

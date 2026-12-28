@@ -12,6 +12,8 @@
   <title>TV PC · Điều khiển</title>
   <link rel="stylesheet" href="/remote-assets/utilities.css">
   <link rel="stylesheet" href="/remote-assets/dashboard.css">
+  <link rel="stylesheet" href="/remote-assets/screens.css">
+  <script defer src="/remote-assets/screens.js"></script>
   <script defer src="/remote-assets/panel.js"></script>
   <script defer src="/remote-assets/agent.js"></script>
   <script defer src="/remote-assets/pc.js"></script>
@@ -100,12 +102,30 @@
         </div>
         <nav id="sections" aria-label="Thông tin máy tính">
           <button data-page="actions" aria-pressed="true">Tác vụ</button>
+          <button data-page="snapshots">Màn hình</button>
           <button data-page="stats">Tài nguyên</button>
           <button data-page="storage">Ổ đĩa</button>
           <button data-page="programs">Phần mềm</button>
           <button data-page="logs">Nhật ký</button>
             <button data-page="preferences">Cài đặt</button>
         </nav>
+          <section id="snapshots" hidden>
+            <div class="line"><h3>Màn hình PC</h3><button id="scanSources">Tải lại</button></div>
+            <a href="/share" id="shareLink" target="_blank" rel="noopener" hidden>Chọn nguồn trên PC ↗</a>
+            <div id="sources"></div>
+            <div id="shotBox">
+              <span id="shotEmpty">Chưa có ảnh</span>
+              <img hidden id="shot" alt="Ảnh màn hình PC vừa chụp">
+            </div>
+            <small id="shotNote" role="status"></small>
+            <div class="line"><button id="takeShot" class="primary" disabled>Chụp ảnh</button><button id="zoomShot" disabled>Phóng to</button></div>
+            <div class="line">
+              <label>Chất lượng<select id="shotSize"><option value="720">720p</option><option value="1080">1080p</option></select></label>
+              <label>Tự làm mới<select id="shotEvery" disabled><option value="0">Tắt</option><option value="5">5 giây</option><option value="10">10 giây</option><option value="30">30 giây</option></select></label>
+            </div>
+            <small id="shotHelp">Trên PC, mở Chrome hoặc Edge tại <b id="shareURL">http://localhost:8547/share</b>, chọn nguồn và giữ trang đó mở. iPhone cần HTTPS và PIN bảo vệ.</small>
+            <dialog id="shotDialog"><button id="closeShot">Đóng</button><img id="largeShot" alt="Ảnh phóng to"></dialog>
+          </section>
           <section id="preferences" hidden>
             <div id="settingsAccess" hidden>
               <h3>Quyền cài đặt</h3>
@@ -130,7 +150,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.8.0</h3>
+            <h3>Cập nhật TV PC · v1.9.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -589,7 +609,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.8.0 · Điều khiển qua Wi-Fi
+    TV PC v1.9.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

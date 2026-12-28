@@ -56,6 +56,75 @@ try{
  assert.deepEqual(runs,['files']);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('390px dashboard: confirmed, cancelled, opened simulated Explorer');
+ const publisher=await browser.newPage();
+ publisher.setDefaultTimeout(9000);
+ publisher.on('pageerror',e=>errors.push(e));
+ // Synthetic video sources only. Never request a real desktop in this test.
+ await publisher.evaluateOnNewDocument(()=>{
+   const sources=[];
+   Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{
+     const c=document.createElement('canvas');
+     c.width=1920;c.height=1080;
+     const ctx=c.getContext('2d');
+     ctx.fillStyle=sources.length?'blue':'red';
+     const draw=()=>ctx.fillRect(0,0,c.width,c.height);
+     const stream=c.captureStream(2);
+     draw();setInterval(draw,400);
+     sources.push(c);
+     return stream;
+   }});
+ });
+ await publisher.goto('https://127.0.0.1:'+server.address().port+'/share');
+ for (const n of [1,2]){
+   await publisher.waitForSelector('#choose:enabled');
+   await publisher.click('#choose');
+   await publisher.waitForFunction(n=>Array.from(document.querySelectorAll('#publishing small')).filter(s=>s.textContent.includes('Chờ yêu cầu')).length===n,{},n);
+ }
+ await page.bringToFront();
+ await click('[data-page=snapshots]');
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1280);
+ const colour=()=>page.$eval('#shot',img=>{
+   const ctx=document.createElement('canvas').getContext('2d');
+   ctx.drawImage(img,0,0);return Array.from(ctx.getImageData(1,1,1,1).data);
+ });
+ assert.ok((await colour())[0]>240);
+ await click('#sources button:last-child');
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1280);
+ assert.ok((await colour())[2]>240);
+ await click('#zoomShot');
+ await click('#closeShot');
+ await new Promise(r=>setTimeout(r,1000));
+ await page.select('#shotSize','1080');
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1920);
+ await page.select('#shotEvery','5');
+ await page.waitForResponse(r=>r.url().endsWith('/agent/snapshot') && r.status()===200,{timeout:10000});
+ await click('[data-page=actions]');
+ assert.equal(await page.$eval('#shot',el=>el.hasAttribute('src')),false);
+ assert.equal(await page.evaluate(async()=> (await fetch('/share')).status),403);
+ const source=await page.evaluate(async()=>{
+   const res=await fetch('/api/pc/agent/screens',{method:'POST',headers:{'X-TV-PC':'1','Content-Type':'application/json'},body:'{}'});
+   return (await res.json()).sources[0].id;
+ });
+ await publisher.evaluate(()=>{
+   const original=window.fetch;
+   window.fetch=async(url,opts)=>{
+     if(url==='/share/frame')await new Promise(resolve=>window.releaseFrame=resolve);
+     return original(url,opts);
+   };
+ });
+ const pending=post('agent/snapshot',{id:source,height:720});
+ await publisher.waitForFunction(()=>!!window.releaseFrame,{polling:100});
+ assert.equal(await post('agent/settings-lock',{}),200);
+ await publisher.evaluate(()=>window.releaseFrame());
+ assert.equal(await pending,403);
+ assert.equal(await post('agent/unlock',{code:'59186432'}),200);
+ console.log('Locked session cannot receive in-flight frame, publisher restricted to localhost');
+ await publisher.evaluate(()=>document.querySelector('#end').click());
+ await publisher.close();
+ await click('[data-page=snapshots]');
+ await page.waitForFunction(()=>document.querySelector('#shotNote').textContent.includes('chưa chia sẻ'));
+ assert.equal(await page.$eval('#shotEvery',el=>el.value),'0');
+ console.log('Two synthetic displays, 720p/1080p, zoom, auto refresh, clear and stop passed');
  await click('[data-page=preferences]');
  await click('#devicePanel summary');
  await click('#saveKey');

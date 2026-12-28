@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TV PC · Chia sẻ màn hình</title>
+  <link rel="stylesheet" href="/remote-assets/screens.css">
+  <script defer src="/remote-assets/share.js"></script>
+</head>
+<body id="publisher">
+  <main>
+    <b>TV PC &nbsp; / &nbsp; WINDOWS</b>
+    <h1>Chia sẻ màn hình</h1>
+    <p>Chọn cửa sổ camera nếu chỉ muốn chia sẻ hình camera. Mọi remote đã ghép đôi qua HTTPS và mở khóa đều có thể yêu cầu ảnh. Không chia sẻ cửa sổ chứa PIN hoặc thông tin riêng tư.</p>
+    <p>Giữ trang này mở. Đóng trang hoặc bấm Dừng để kết thúc. Hình đã xem có thể được người xem lưu lại.</p>
+    <div id="publishing"></div>
+    <label>Tên hiển thị trên iPhone<input id="label" maxlength="36" placeholder="Ví dụ: Camera sân trước"></label>
+    <button id="choose" disabled>Chọn màn hình hoặc cửa sổ</button>
+    <button id="end" hidden>Dừng tất cả</button>
+    <p role="status" id="hint">Đang kiểm tra PIN bảo vệ…</p>
+  </main>
+</body>
+</html>
