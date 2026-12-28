@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TV PC · Thiết lập iPhone</title>
+  <link rel="stylesheet" href="/remote-assets/setup-iphone.css">
+  <script defer src="/remote-assets/setup-iphone.js"></script>
+</head>
+<body><main>
+  <header><strong>TV PC</strong> / Thiết lập trên Windows</header>
+  <h1>Kết nối iPhone</h1>
+  <p id="notice" role="status">Đang kiểm tra máy tính…</p>
+  <section id="enable" hidden>
+    <h2>Bật kết nối an toàn</h2>
+    <p>TV PC sẽ tạo chứng chỉ riêng cho máy này. Remote HTTP đang dùng sẽ ngắt kết nối. Bạn sẽ quét mã QR mới bằng iPhone.</p>
+    <button id="activate">Bật HTTPS trên PC</button>
+  </section>
+  <div id="steps" hidden>
+    <section>
+      <h2>1. Đặt PIN cố định</h2>
+      <p id="existing"></p>
+      <form id="pinForm" autocomplete="off">
+        <div class="fields">
+          <label>PIN mới<input id="pin" type="password" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{8,12}" maxlength="12" placeholder="8–12 chữ số"></label>
+          <label>Nhập lại PIN<input id="repeat" type="password" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{8,12}" maxlength="12"></label>
+        </div>
+        <label><input id="protect" type="checkbox" checked> Khóa cả remote bằng PIN này (khuyên dùng)</label>
+        <p id="scope"></p>
+        <button>Lưu PIN cố định</button>
+      </form>
+      <button id="change" hidden>Đổi PIN</button>
+      <output id="pinNote" role="status"></output>
+    </section>
+    <section id="trust" hidden>
+      <h2>2. Cài chứng chỉ trên iPhone một lần</h2>
+      <div class="pair">
+        <img id="certQR" alt="Mã QR tải chứng chỉ công khai">
+        <div>
+          <ol>
+            <li>Dùng Camera iPhone quét mã trên Wi-Fi riêng. Chọn <b>Cho phép</b>.</li>
+            <li>Mở <b>Cài đặt → Đã tải về hồ sơ</b>. Xem chi tiết chứng chỉ, đối chiếu tên và SHA-256 bên dưới. Chỉ bấm <b>Cài đặt</b> nếu khớp.</li>
+            <li>Vào <b>Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận</b>. Bật tin cậy cho đúng tên này.</li>
+          </ol>
+          <small>Mã tải dùng trong 10 phút. Tải lại trang để lấy mã mới.</small>
+        </div>
+      </div>
+      <p><b id="certName"></b> · <span id="expiry"></span></p>
+      <code id="fingerprint"></code>
+    </section>
+    <section>
+      <h2 id="linkTitle">3. Ghép đôi iPhone</h2>
+      <div class="pair">
+        <img id="remoteQR" alt="Mã QR mở remote HTTPS">
+        <div>
+          <p>Quét mã để mở remote trong Safari. Nếu có cảnh báo chứng chỉ, hãy dừng lại và kiểm tra bước trên.</p>
+          <code id="address"></code>
+          <p>Chọn Chia sẻ → Thêm vào Màn hình chính. Mở biểu tượng mới, lấy mã ghép đôi bên dưới rồi nhập trên iPhone.</p>
+          <button id="pair">Lấy mã ghép đôi</button>
+          <output id="digits"></output>
+        </div>
+      </div>
+      <p>Mã ghép đôi 6 số dùng một lần. Những lần mở khóa sau dùng PIN cố định đã đặt.</p>
+    </section>
+  </div>
+</main></body></html>

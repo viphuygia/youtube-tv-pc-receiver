@@ -283,6 +283,18 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await save(pin)).status,403);
   assert.equal((await recover()).status,200);
   assert.equal((await save('12345678')).status,400);
+  assert.equal((await post('agent/maintenance-pin',{pin:'123456',settings:true})).status,400);
+  assert.equal((await post('agent/maintenance-pin',{pin,settings:true,protect:false})).status,200);
+  await new Promise(resolve=>server.close(resolve));
+  await start();
+  assert.equal((await post('list')).canEdit,false);
+  assert.equal((await post('agent/jobs')).settingsPin,true);
+  assert.equal((await post('agent/jobs')).protected,false);
+  assert.equal((await unlock(pin)).status,200);
+  assert.equal((await post('list')).canEdit,true);
+  await post('agent/settings-lock');
+  assert.equal((await post('list')).canEdit,false);
+  assert.equal((await recover()).status,200);
   assert.equal((await save(pin)).status,200);
   assert.ok(!fs.readFileSync(config,'utf8').includes(pin));
   assert.equal((await desktop('files',{path:'other'})).status,400);

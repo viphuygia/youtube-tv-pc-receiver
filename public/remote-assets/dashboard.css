@@ -141,3 +141,4 @@ body:has(#guard:not([hidden])) header button, body:has(#lockNow:not([hidden])) #
 #lockNow { background:#233149; border-radius:12px; padding:0 14px; }
 #secureStatus { margin:12px 0; color:#a6ddcf; }
 #secureHelp { overflow-wrap:anywhere; }
+#startSetup { display:block; padding:14px; border-radius:12px; margin-top:14px; color:white; font-weight:650; text-align:center; background:#be1632; }

@@ -1,4 +1,5 @@
 import express from 'express';
+import { installSetup } from './iphone-setup.ts';
 import { installPcActions, startTask } from './pc-actions.ts';
 import { startup } from './startup.ts';
 import http from 'http';
@@ -132,9 +133,31 @@ setInterval(()=>{
 
 const PORT = Number(process.env.PORT) || 8547;
 const tlsPort = Number(process.env.TVPC_HTTPS_PORT) || 8548;
-const tlsCert = useLocalCert ? certFile : process.env.TVPC_TLS_CERT;
-const tlsKey = useLocalCert ? keyFile : process.env.TVPC_TLS_KEY;
+let tlsCert = useLocalCert ? certFile : process.env.TVPC_TLS_CERT;
+let tlsKey = useLocalCert ? keyFile : process.env.TVPC_TLS_KEY;
 let secureRemote = false;
+let startingTLS:Promise<void>|undefined;
+function startTLS(){
+  if(secureRemote)return Promise.resolve();
+  if(startingTLS)return startingTLS;
+  startingTLS=new Promise<void>((resolve,reject)=>{
+    const secured=https.createServer({minVersion:'TLSv1.2',cert:fs.readFileSync(tlsCert||certFile),
+      key:fs.readFileSync(tlsKey||keyFile)},app);
+    socketServer(secured,true).on('connection',(client,req)=>wss.emit('connection',client,req));
+    secured.on('error',err=>{console.error('[Remote HTTPS]',err.message);reject(err);});
+    secured.listen(tlsPort,'0.0.0.0',()=>{
+      tlsCert ||= certFile;tlsKey ||= keyFile;
+      secureRemote=true;
+      for(const [client,req] of remoteSockets)if(!paired.allowed(req))client.close(1008,'HTTPS required');
+      pushCdpStateSync().catch(()=>{});
+      resolve();
+    });
+  }).finally(()=>{startingTLS=undefined;});
+  return startingTLS;
+}
+installSetup(app,{dir:tlsDir,html:path.join(__dirname,'public','setup-iphone.html'),port:PORT,
+  local:isLoopback,ip:getLocalIpAddress,url:remoteUrl,ready:()=>secureRemote,
+  custom:!!(process.env.TVPC_TLS_CERT||process.env.TVPC_TLS_KEY||tlsHost),start:startTLS});
 function remoteUrl(ip: string) {
   return secureRemote
     ? `https://${process.env.TVPC_TLS_HOST || ip}:${tlsPort}/remote`
@@ -3477,21 +3500,7 @@ async function startServer() {
     });
   }
 
-  if (tlsCert && tlsKey) {
-    try {
-      const secured = https.createServer({
-        minVersion:'TLSv1.2', cert: fs.readFileSync(tlsCert), key: fs.readFileSync(tlsKey)
-      }, app);
-      const sockets = socketServer(secured, true);
-      sockets.on('connection', (client, req) => wss.emit('connection', client, req));
-      secured.on('error', err => console.error('[Remote HTTPS]', err.message));
-      secured.listen(tlsPort, '0.0.0.0', () => {
-        secureRemote = true;
-        console.log('[Remote HTTPS]', remoteUrl(getLocalIpAddress()));
-        pushCdpStateSync().catch(() => {});
-      });
-    } catch (err) { console.error('[Remote HTTPS]', err); }
-  }
+  if (tlsCert && tlsKey) startTLS().catch(err=>console.error('[Remote HTTPS]',err.message));
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`YouTube Cast Receiver running on http://${getLocalIpAddress()}:${PORT} (Mode: ${LEGACY_LOUNGE_ENABLED ? 'Legacy Lounge' : 'Official YouTube TV + CDP'})`);
     setTimeout(() => {

@@ -23,7 +23,7 @@ type CameraSettings = {
   watch?: { revision:number; app:string; screens:number };
   recording?: { revision:number; drive:string; streams:number; bitrate:number };
 };
-type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean};
+type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean;settings?:boolean};
   pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean; credential?:Passkey; label?:string }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
@@ -113,6 +113,7 @@ export function installPcActions(app: Express, options: Options) {
   const paired = (req: IncomingMessage) => {
     const key = fingerprint(req);
     const encrypted = !!(req.socket as import('node:tls').TLSSocket).encrypted;
+    if(options.tlsReady?.()&&!encrypted)return false;
     return saved.devices.some(d => d.key === key && d.expires > Date.now() && (!d.secure || encrypted));
   };
   const protectedSession = (req:IncomingMessage) => {
@@ -147,7 +148,7 @@ export function installPcActions(app: Express, options: Options) {
         req.get('X-TV-PC') !== '1' || !req.is('application/json')) return fail(403, 'Yêu cầu không hợp lệ.');
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
       /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
-    if (!local && (options.requireTLS || process.env.TVPC_TLS_CERT || process.env.TVPC_TLS_KEY) && !req.secure)
+    if (!local && (options.requireTLS || options.tlsReady?.() || process.env.TVPC_TLS_CERT || process.env.TVPC_TLS_KEY) && !req.secure)
       return fail(403, 'Hãy mở remote bằng HTTPS trên iPhone.');
     try {
       const data = load();
@@ -368,9 +369,10 @@ export function installPcActions(app: Express, options: Options) {
             return fail(403,'Hãy khóa rồi mở lại bằng PIN trước khi đổi hoặc tắt bảo vệ.');
           const pin = req.body?.pin;
           const protect=req.body.protect===true;
+          const settings=protect||req.body.settings===true;
           // Only an explicit setup can expand a legacy maintenance PIN to full remote access.
-          if (protect && pin!==null && !req.secure && !options.tlsReady?.()) return fail(403,'Bật HTTPS trước khi đặt PIN bảo vệ.');
-          if (protect && pin!==null && (typeof pin!=='string' || !/^\d{8,12}$/.test(pin) ||
+          if (settings && pin!==null && !req.secure && !options.tlsReady?.()) return fail(403,'Bật HTTPS trước khi đặt PIN bảo vệ.');
+          if (settings && pin!==null && (typeof pin!=='string' || !/^\d{8,12}$/.test(pin) ||
               /^(\d)\1+$/.test(pin) || ['012345678901','123456789012','987654321098'].some(seq=>seq.includes(pin))))
             return fail(400,'Dùng PIN riêng 8–12 số, tránh số lặp hoặc dãy liên tiếp.');
           if (deriving) return fail(429,'Đang xử lý PIN. Thử lại sau.');
@@ -383,7 +385,7 @@ export function installPcActions(app: Express, options: Options) {
           finally { deriving=false; }
           if (!writable()) return expired();
           const fresh = load();
-          if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,version:2};
+          if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,settings,version:2};
           else delete fresh.maintenancePin;
           sharing.stop();
           fresh.devices=fresh.devices.map(({credential,...d})=>d);
@@ -420,7 +422,7 @@ export function installPcActions(app: Express, options: Options) {
               const fresh=load();
               delete fresh.pinAttempts;
               persist(fresh);
-              if (record.protect) settingsSessions.set(owner,Date.now()+900000);
+              if (record.protect||record.settings) settingsSessions.set(owner,Date.now()+900000);
             } finally { deriving=false; }
           }
           manager.permit(owner);
@@ -464,7 +466,8 @@ export function installPcActions(app: Express, options: Options) {
             const editUntil=settingsSessions.get(owner)||0;
             return res.json({...result,registered,passkeyReady,tlsReady:!!options.tlsReady?.()||req.secure,
               protected:!!saved.maintenancePin?.protect,pinAllowed:local||protectedSession(req),
-              hasPin:!!saved.maintenancePin,editUntil,editRemaining:Math.max(0,editUntil-Date.now()),
+              hasPin:!!saved.maintenancePin,settingsPin:!!(saved.maintenancePin?.settings||saved.maintenancePin?.protect),
+              editUntil,editRemaining:Math.max(0,editUntil-Date.now()),
               canEdit:canEdit(owner)});
           }
           return res.json(result);
@@ -594,7 +597,8 @@ export function installPcActions(app: Express, options: Options) {
     dismissPin:()=>{code='';endPin('revoked');},
     lastPair:()=>Math.max(0,...saved.devices.map(d=>d.expires-30*86400000)),
     protected:()=>!!saved.maintenancePin?.protect,
-    allowed:(req:IncomingMessage)=>paired(req) && (!saved.maintenancePin?.protect || (protectedSession(req)&&canEdit(fingerprint(req)))),
+    allowed:(req:IncomingMessage)=>paired(req) && (!options.tlsReady?.()||protectedSession(req)) &&
+      (!saved.maintenancePin?.protect || (protectedSession(req)&&canEdit(fingerprint(req)))),
     taskOptions:()=>saved.tasks.filter(t=>t.file).map(t=>({id:t.id,name:taskName(t)})),
     taskFile:(id:string)=>saved.tasks.find(t=>t.id===id)?.file
   });

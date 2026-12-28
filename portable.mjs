@@ -14,6 +14,7 @@ const copy=(from,to=from)=>fs.cpSync(from,path.join(root,to),{recursive:true});
 for (const file of ['dist','public','bin/TvWindowManager.exe','LICENSE','REMOTE.md','CAMERA.md']) copy(file);
 copy(process.execPath,'node.exe');
 copy('YouTubeTV.exe');
+copy('SETUP-IPHONE.bat');
 await build({entryPoints:['server.ts'],outfile:path.join(root,'server.mjs'),bundle:true,platform:'node',format:'esm',packages:'external'});
 // Copy the installed production dependency graph, preserving nested resolutions.
 const included=new Set();
@@ -33,7 +34,7 @@ function include(name,from='.') {
     if (!manifest.optionalDependencies?.[dep] && !dep.startsWith('@types/')) include(dep,source);
   }
 }
-for (const name of ['@simplewebauthn/server','express','ws','qrcode','yt-cast-receiver','@patrickkfkan/peer-dial']) include(name);
+for (const name of ['@peculiar/x509','reflect-metadata','@simplewebauthn/server','express','ws','qrcode','yt-cast-receiver','@patrickkfkan/peer-dial']) include(name);
 fs.writeFileSync(path.join(root,'TV-PC.cmd'),[
   '@echo off','cd /d "%~dp0"','title TV PC Agent','echo http://localhost:8547/remote#pair',
   'echo Press Ctrl+C to stop TV PC.','"node.exe" server.mjs','pause',''

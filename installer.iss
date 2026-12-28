@@ -2,7 +2,7 @@
 ; Produces a standalone, single-file setup executable
 
 #define MyAppName "YouTube TV Receiver"
-#define MyAppVersion "1.10.0"
+#define MyAppVersion "1.11.0"
 #ifndef PackageDir
 #define PackageDir "build-staging"
 #endif
@@ -42,6 +42,7 @@ Name: "autostart"; Description: "Launch automatically on Windows startup (Tá»± Ä
 Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+Name: "{autoprograms}\TV PC - Setup iPhone"; Filename: "{app}\SETUP-IPHONE.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\app.ico"
 Name: "{autoprograms}\Stop YouTube TV (Tat TV)"; Filename: "{app}\stop.bat"; IconFilename: "{app}\resources\app.ico"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\resources\app.ico"; Tasks: desktopicon

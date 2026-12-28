@@ -138,13 +138,15 @@
             <dialog id="shotDialog"><button id="closeShot">Đóng</button><img id="largeShot" alt="Ảnh phóng to"></dialog>
           </section>
           <section id="preferences" hidden>
+            <a id="startSetup" hidden href="/setup-iphone" target="_blank" rel="noopener">Thiết lập iPhone và PIN cố định ↗</a>
+            <p id="secureHelp" hidden>Trên máy tính, bấm đúp <b>SETUP-IPHONE.bat</b> trong thư mục TV PC để bật HTTPS và đặt PIN cố định. Sau đó quét mã QR mới.</p>
             <div id="settingsAccess" hidden>
               <h3>Quyền cài đặt</h3>
               <form id="settingsUnlock">
-                <label>Trên TV chọn PIN → Mã cài đặt
+                <label><span id="settingsLabel">Trên TV chọn PIN → Mã cài đặt</span>
                   <input id="settingsDigits" type="password" autocomplete="off" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="6 chữ số trên TV">
                 </label>
-                <small>Dùng một lần trong 2 phút. Quyền sửa cài đặt và bảo trì có hiệu lực 15 phút.</small>
+                <small id="settingsHelp">Mã TV có hiệu lực 2 phút. Quyền cài đặt mở trong 15 phút.</small>
                 <button class="primary">Mở quyền cài đặt</button>
               </form>
               <button id="lockSettings" hidden>Khóa cài đặt và bảo trì</button>
@@ -161,17 +163,12 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.10.0</h3>
+            <h3>Cập nhật TV PC · v1.11.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
             <button id="applyTV" class="primary" hidden>Cập nhật và mở lại TV</button>
             <div id="secureStatus" role="status"></div>
-            <details id="secureHelp" hidden>
-              <summary>Cách bật HTTPS để dùng PIN</summary>
-              <p>Trên PC mở %LOCALAPPDATA%\TV-PC\https và tạo thư mục nếu cần. Đặt chứng chỉ PEM khớp địa chỉ PC và được iPhone tin cậy vào cert.pem, khóa riêng vào key.pem.</p>
-              <p>Khởi động lại TV PC. Quét QR Remote, kiểm tra địa chỉ https và ghép đôi lại. Dừng nếu Safari cảnh báo chứng chỉ.</p>
-            </details>
             <div id="bootAccess"></div>
             <h3>Khởi động cùng Windows</h3>
             <label>Khi đăng nhập tài khoản này
@@ -620,7 +617,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.10.0 · Điều khiển qua Wi-Fi
+    TV PC v1.11.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

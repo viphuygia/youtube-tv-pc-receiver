@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer-core';
 import {installPcActions} from '../pc-actions.ts';
+import {installSetup} from '../iphone-setup.ts';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +17,10 @@ try{
  execFileSync(fs.existsSync(openssl)?openssl:'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=tvpc.test','-addext','subjectAltName=DNS:tvpc.test','-keyout','key.pem','-out','cert.pem'],{cwd:dir,stdio:'ignore'});
  const app=express(),runs=[];
  app.use(express.json());
+ let ready=false;
+ installSetup(app,{dir:path.join(dir,'setup'),port:8547,html:path.resolve('public/setup-iphone.html'),
+   local:req=>req.hostname==='127.0.0.1',ip:()=>'192.168.0.40',url:()=> 'https://192.168.0.40:8548/remote',
+   ready:()=>ready,custom:false,start:async()=>{ready=true;}});
  app.use(express.static('public'));
  app.get('/remote',(_,res)=>res.sendFile(path.resolve('public/remote.html')));
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
@@ -40,8 +45,33 @@ try{
    const res=await fetch('/api/pc/'+route,{method:'POST',headers:{'X-TV-PC':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
    return res.status;
  },route,body);
- assert.equal(await post('pair',{code:receiver.issuePin()}),200);
- assert.equal(await post('agent/settings-unlock',{code:receiver.issuePin(undefined,'settings')}),200);
+ const wizard=await browser.newPage();
+ wizard.setDefaultTimeout(8000);
+ wizard.on('pageerror',e=>errors.push(e));
+ await wizard.goto('https://127.0.0.1:'+server.address().port+'/setup-iphone');
+ await wizard.waitForSelector('#activate:enabled',{visible:true});
+ await wizard.click('#activate');
+ await wizard.waitForSelector('#pin',{visible:true});
+ await wizard.type('#pin','59186432');
+ await wizard.type('#repeat','59186432');
+ await wizard.click('#protect');
+ await wizard.click('#pinForm button');
+ await wizard.waitForSelector('#change',{visible:true});
+ assert.ok(await wizard.$eval('#certQR',img=>img.naturalWidth>0));
+ await wizard.click('#pair');
+ await wizard.waitForFunction(()=>document.querySelector('#digits').textContent.length===6);
+ const pairCode=await wizard.$eval('#digits',el=>el.textContent);
+ await wizard.close();
+ await page.bringToFront();
+ assert.equal(await post('pair',{code:pairCode}),200);
+ await page.reload();
+ await page.waitForSelector('[data-page=preferences]',{visible:true});
+ await page.click('[data-page=preferences]');
+ await page.waitForSelector('#settingsDigits[maxlength="12"]',{visible:true});
+ await page.type('#settingsDigits','59186432');
+ await page.click('#settingsUnlock button');
+ await page.waitForSelector('#lockSettings',{visible:true});
+ console.log('Local setup, QR, pairing code and fixed settings PIN passed');
  assert.equal(await post('agent/maintenance-pin',{pin:'59186432',protect:true}),200);
  await page.reload();
  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};

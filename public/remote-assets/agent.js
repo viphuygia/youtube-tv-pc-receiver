@@ -32,7 +32,8 @@ window.agentView = (() => {
     const code=$('settingsDigits').value;
     $('settingsDigits').value='';
     try {
-      await call('settings-unlock',{code});
+      if(code.length>6 && location.protocol!=='https:')throw Error('Chỉ nhập PIN cố định khi dùng HTTPS.');
+      await call(code.length>6?'unlock':'settings-unlock',{code});
       window.panel.refresh();
       await jobs();
       refreshTasks();
@@ -421,19 +422,26 @@ window.agentView = (() => {
     unlocked=result.unlocked;
     $('applyTV').disabled=!unlocked;
     $('deletePin').hidden=!result.hasPin;
-    $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN':'Đặt PIN bảo vệ';
+    const fixed=result.settingsPin && result.pinAllowed && location.protocol==='https:';
+    $('settingsLabel').textContent=fixed?'PIN cài đặt cố định':'Trên TV chọn PIN → Mã cài đặt';
+    $('settingsDigits').maxLength=fixed?12:6;
+    $('settingsDigits').pattern=fixed?'[0-9]{6}|[0-9]{8,12}':'[0-9]{6}';
+    $('settingsDigits').placeholder=fixed?'PIN 8–12 số':'6 chữ số trên TV';
+    $('settingsHelp').textContent=fixed?'Mở trong 15 phút. Quên PIN? Dùng mã cài đặt 6 số từ TV.':'Mã TV có hiệu lực 2 phút. Quyền cài đặt mở trong 15 phút.';
+    $('startSetup').hidden=!local;
+    $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN':'Đặt PIN cài đặt cố định';
     $('lockNow').hidden=local || !result.protected;
     $('secureStatus').textContent=(local?'Trên PC':location.protocol==='https:'?'HTTPS':'HTTP chưa mã hóa')+
-      (result.protected?' · PIN bảo vệ đang bật':' · Chưa bật PIN bảo vệ');
-    $('secureHelp').hidden=result.pinAllowed && result.tlsReady;
+      (result.protected?' · PIN bảo vệ đang bật':result.settingsPin?' · Đã đặt PIN cài đặt':' · Chưa bật PIN bảo vệ');
+    $('secureHelp').hidden=local || (result.pinAllowed && result.tlsReady);
     $('pinEditor').hidden=!result.pinAllowed || !result.tlsReady;
     $('protectRemote').disabled=!result.tlsReady;
     if (!$('pinEditor').open) $('protectRemote').checked=result.hasPin?result.protected:result.tlsReady;
     $('protectRemote').onchange=()=>{
       const protect=$('protectRemote').checked;
-      $('newPin').pattern=protect?'[0-9]{8,12}':'[0-9]{6,12}';
-      $('newPin').placeholder=protect?'8–12 chữ số':'6–12 chữ số';
-      $('protectionHint').textContent=protect?'PIN này mở toàn bộ remote và cài đặt trong 15 phút. Dùng PIN riêng, không dùng PIN mở máy.':'Chỉ mở bảo trì. Sửa cài đặt vẫn cần mã từ TV.';
+      $('newPin').pattern='[0-9]{8,12}';
+      $('newPin').placeholder='8–12 chữ số';
+      $('protectionHint').textContent=protect?'PIN này mở toàn bộ remote và cài đặt trong 15 phút. Dùng PIN riêng, không dùng PIN mở máy.':'PIN cố định mở cài đặt và bảo trì trong 15 phút. Remote đã ghép đôi có thể điều khiển TV và chạy tác vụ mà không cần PIN.';
     };
     $('protectRemote').onchange();
     $('unlockLabel').textContent=result.hasPin&&result.pinAllowed?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
@@ -447,7 +455,7 @@ window.agentView = (() => {
       $('accessNote').textContent='Đã hết quyền cài đặt.';
       refreshTasks();
     },result.editRemaining+100);
-    $('permitPhone').hidden=local||unlocked;
+    $('permitPhone').hidden=local||unlocked||(page==='preferences' && (fixed||!result.hasPin));
     bootButton();
     $('policy').textContent=unlocked?'Xác nhận từng gói. Trình cài đặt có thể yêu cầu quyền trên PC hoặc gián đoạn ứng dụng.':
       'Mở quyền bảo trì để thay đổi phần mềm. Bạn vẫn có thể xem và tìm kiếm.';
@@ -460,11 +468,11 @@ window.agentView = (() => {
   async function savePin(pin) {
     try {
       const protect=$('protectRemote').checked;
-      await call('maintenance-pin',{pin,protect});
+      await call('maintenance-pin',{pin,protect,settings:true});
       $('pinEditor').open=false;
       $('pinForm').reset();
       $('permitCode').textContent='';
-      $('pinNote').textContent=pin?(protect?'Đã bật PIN bảo vệ. Chọn Khóa để thử.':'Đã lưu PIN bảo trì.'):'Đã xóa PIN.';
+      $('pinNote').textContent=pin?(protect?'Đã bật PIN bảo vệ. Chọn Khóa để thử.':'Đã lưu PIN cài đặt cố định.'):'Đã xóa PIN.';
       await jobs();
     } catch(e) { $('pinNote').textContent=error(e); }
   }
