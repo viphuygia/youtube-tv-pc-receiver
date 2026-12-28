@@ -32,6 +32,19 @@ test('one-use package approval bound to the selected package, device and mainten
  assert.equal(ran.length,4);
 });
 
+test('locking drops pending approvals only for the locked device',async()=>{
+ const m=maintenance(async()=> 'ok');
+ const item={name:'Demo',id:'Example.Demo',version:'1',op:'install'};
+ const ticket=owner=>({key:m.offer(owner,item),confirm:item.id});
+ const alice=ticket('alice'), bob=ticket('bob');
+ m.permit('alice'); m.permit('bob');
+ m.lock('alice'); m.permit('alice');
+ await assert.rejects(m.request('execute',alice,'alice',false));
+ await m.request('execute',bob,'bob',false);
+ m.permit('alice',Date.now()-1);
+ assert.equal((await m.request('jobs',{},'alice',false)).unlocked,false);
+});
+
 test('concurrent monitoring requests share one measurement',async()=>{
  let runs=0;
  const read=cached(1000,async()=>++runs);

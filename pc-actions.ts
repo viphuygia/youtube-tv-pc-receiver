@@ -33,7 +33,7 @@ type Options = {
   automation: (trigger: 'wake' | 'zero_volume') => Promise<{ success: boolean }>;
   status: () => string;
   onChange?: () => void;
-  preferences?: (changes?: Record<string,unknown>) => Promise<unknown>;
+  preferences?: (changes: Record<string,unknown>|undefined, authorized:()=>boolean) => Promise<unknown>;
   update?: (target?:string) => Promise<unknown>;
   control?: (action:Control,volume?:number)=>void;
   setStartup?: (mode:'off'|'remote'|'tv') => Promise<string>;
@@ -84,6 +84,8 @@ export function installPcActions(app: Express, options: Options) {
   let deriving=false;
   let scope: 'pair'|'settings' = 'pair';
   const settingsSessions = new Map<string,number>();
+  // Reopening the remote must not revive work queued before a lock.
+  const sessions = new Map<string,symbol>();
   const canEdit = (owner:string)=>owner==='local' || (settingsSessions.get(owner)||0)>Date.now();
   const taskName = (t:Task)=>t.name || path.basename(t.file);
   let maintenanceCode = '', maintenanceDeadline = 0, guesses = 0;
@@ -112,9 +114,10 @@ export function installPcActions(app: Express, options: Options) {
   function save(config: Config, keepOwner?:string) {
     persist(config);
     manager.clear();
+    sessions.clear();
     for (const owner of settingsSessions.keys()) {
       if (owner!==keepOwner || !canEdit(owner)) settingsSessions.delete(owner);
-      else manager.permit(owner);
+      else manager.permit(owner,settingsSessions.get(owner));
     }
     maintenanceCode = '';
     options.onChange?.();
@@ -171,6 +174,13 @@ export function installPcActions(app: Express, options: Options) {
         return fail(401, 'Cần ghép đôi với PC.');
       }
       const owner = local ? 'local' : fingerprint(req);
+      if (!sessions.has(owner)) sessions.set(owner,Symbol());
+      const session=sessions.get(owner);
+      const deadline=settingsSessions.get(owner);
+      const current=()=>local || (sessions.get(owner)===session && paired(req));
+      const readable=()=>current() && (!saved.maintenancePin?.protect || canEdit(owner));
+      const writable=()=>current() && (local || ((deadline||0)>Date.now() && canEdit(owner)));
+      const expired=()=>fail(403,'Phiên đã hết hạn. Hãy mở lại remote.');
       const locked=!!saved.maintenancePin?.protect && !canEdit(owner);
       if (locked && !protectedSession(req)) return fail(401,'Cần ghép đôi lại qua HTTPS.');
       if (locked && action==='/list') return res.json({locked:true});
@@ -192,6 +202,7 @@ export function installPcActions(app: Express, options: Options) {
           return res.json({ok:true});
         }
         if (command==='settings-lock' && !local) {
+          sessions.delete(owner);
           settingsSessions.delete(owner);
           manager.lock(owner);
           options.onChange?.();
@@ -248,7 +259,7 @@ export function installPcActions(app: Express, options: Options) {
           let digest: Buffer|null;
           try { digest = pin === null ? null : await derivePin(pin,salt); }
           finally { deriving=false; }
-          if (!canEdit(owner) || (!local && !paired(req))) return fail(403,'Phiên đã hết hạn.');
+          if (!writable()) return expired();
           const fresh = load();
           if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,version:2};
           else delete fresh.maintenancePin;
@@ -280,7 +291,7 @@ export function installPcActions(app: Express, options: Options) {
             try {
               persist({...load(),pinAttempts:[...recent,Date.now()]});
               const key=await derivePin(input,record.salt,record.version===2);
-              if (!protectedSession(req) || saved.maintenancePin!==record ||
+              if (!current() || !protectedSession(req) || saved.maintenancePin!==record ||
                   !timingSafeEqual(key,Buffer.from(record.digest,'hex'))) return fail(403,'PIN không đúng.');
               const fresh=load();
               delete fresh.pinAttempts;
@@ -293,9 +304,13 @@ export function installPcActions(app: Express, options: Options) {
         }
         try {
           if (options.update && (command==='check-update' || command==='apply-update')) {
-            if (command==='check-update') return res.json(await options.update());
+            if (command==='check-update') {
+              const result=await options.update();
+              if (!readable()) return expired();
+              return res.json(result);
+            }
             const {unlocked,active}=await manager.request('jobs',{},owner,local);
-            if (!paired(req) && !local) return fail(401,'Cần ghép đôi lại.');
+            if (!readable()) return expired();
             if (!unlocked) return fail(403,'Mở quyền bảo trì trước khi cập nhật TV PC.');
             if (active) return fail(409,'Chờ bảo trì phần mềm hoàn tất.');
             const target=req.body?.target;
@@ -304,19 +319,23 @@ export function installPcActions(app: Express, options: Options) {
           }
           if (command==='startup' && options.setStartup) {
             const {unlocked}=await manager.request('jobs',{},owner,local);
+            if (!writable()) return expired();
             if (!unlocked) return fail(403,'Cần mã bảo trì để đổi chế độ khởi động.');
             if (!['off','remote','tv'].includes(req.body?.mode)) return fail(400,'Chế độ không hợp lệ.');
             return res.json({mode:await options.setStartup(req.body.mode)});
           }
           if ((command==='preferences' || command==='save-preferences') && options.preferences) {
-            const result = await options.preferences(command==='preferences' ? undefined : req.body);
+            const reading=command==='preferences';
+            const authorized=reading ? readable : writable;
+            const result = await options.preferences(reading ? undefined : req.body, authorized);
+            if (!authorized()) return expired();
             return res.json(result);
           }
           const result = command==='metrics' ? await metrics() :
             command==='inventory' ? await inventory() :
             command==='events' ? await events() :
             await manager.request(command,req.body,owner,local);
-          if (!local && !paired(req)) return fail(401,'Cần ghép đôi lại.');
+          if (!readable()) return expired();
           if (command==='jobs') {
             const editUntil=settingsSessions.get(owner)||0;
             return res.json({...result,tlsReady:!!options.tlsReady?.()||req.secure,
@@ -361,7 +380,7 @@ export function installPcActions(app: Express, options: Options) {
         busy = true;
         try {
           const selected = await options.pick();
-          if (!canEdit(owner) || (!local && !paired(req))) return fail(403,'Phiên đã hết hạn.');
+          if (!writable()) return expired();
           const file = selected.path;
           if (selected.error) return fail(400, 'Không mở được cửa sổ chọn tệp.');
           if (file) {
@@ -380,7 +399,8 @@ export function installPcActions(app: Express, options: Options) {
         if (!task) return fail(404,'Không tìm thấy tác vụ.');
         if ([settings.onWake,settings.onZeroVolume].includes('tvpc-task:'+task.id))
           return fail(409,'Hãy bỏ liên kết trong Cài đặt trước khi gỡ tác vụ.');
-        if (!canEdit(owner) || saved.tasks.some(t=>!data.tasks.includes(t))) return fail(409,'Tải lại danh sách tác vụ.');
+        if (!writable()) return expired();
+        if (saved.tasks.some(t=>!data.tasks.includes(t))) return fail(409,'Tải lại danh sách tác vụ.');
         const fresh=load();
         fresh.tasks=fresh.tasks.filter(t=>t.id!==task.id);
         save(fresh,owner);
@@ -391,7 +411,7 @@ export function installPcActions(app: Express, options: Options) {
           { id: 'wake', name: 'Tác vụ khi bật TV', enabled: !!settings.onWake },
           ...data.tasks.map(t => ({ id: t.id, name: taskName(t), enabled: true }))
         ];
-        if (!local && !paired(req)) return fail(401, 'Cần ghép đôi lại.');
+        if (!readable()) return expired();
         if (action === '/list') {
           const status = [os.hostname(), options.status(),
             'RAM trống ' + (os.freemem() / 2**30).toFixed(1) + ' GB',

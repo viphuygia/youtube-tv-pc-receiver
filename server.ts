@@ -555,9 +555,10 @@ async function getAutomationSettingsObj() {
 }
 
 // This API intentionally omits Windows command strings and file paths.
-async function remotePreferences(changes?: Record<string, unknown>) {
+async function remotePreferences(changes: Record<string, unknown>|undefined, authorized:()=>boolean) {
   const flags = ['collapseOnZeroVolume', 'restoreOnWake', 'pauseOnHide'] as const;
   const displays = await detectDisplays();
+  if (!authorized()) return;
   if (changes !== undefined) {
     if (!changes || Array.isArray(changes) || Object.keys(changes).some(k =>
         !['name','display','defaultVolume','onWake','onZeroVolume',...flags].includes(k))) throw Error('Cài đặt không được hỗ trợ.');

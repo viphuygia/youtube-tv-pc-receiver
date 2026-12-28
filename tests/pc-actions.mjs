@@ -216,11 +216,32 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     '-addext','subjectAltName=IP:127.0.0.1,DNS:pc.lan','-keyout','key.pem','-out','cert.pem'],{cwd:dir,stdio:'ignore'});
   const cert=fs.readFileSync(path.join(dir,'cert.pem'));
   const key=fs.readFileSync(path.join(dir,'key.pem'));
-  let cookie='', receiver, server;
+  let cookie='', receiver, server, pending;
+  const effects=[];
+  const pause=async()=>{if(pending){pending.started.resolve();await pending.resume.promise;}};
+  async function interrupt(route,body,interruptRequest) {
+    pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};
+    const request=post(route,body);
+    try {
+      await Promise.race([pending.started.promise,request.then(()=>assert.fail('request completed before pause'))]);
+      await interruptRequest();
+    } finally { pending.resume.resolve(); pending=undefined; }
+    assert.equal((await request).status,403);
+    assert.deepEqual(effects,[]);
+  }
   async function start() {
     const app=express();
     app.use(express.json());
-    receiver=installPcActions(app,{config,settings:async()=>({}),status:()=>''});
+    receiver=installPcActions(app,{config,status:()=>'',
+      settings:async()=>{await pause();return {onWake:'configured'};},
+      pick:async()=>{await pause();return {path:''};},
+      automation:async()=>{effects.push('wake');return {success:true};},
+      preferences:async(changes,authorized)=>{
+        await pause();
+        if(authorized() && changes) effects.push('saved');
+        return {name:'TV'};
+      }
+    });
     server=https.createServer({cert,key},app).listen(0,'127.0.0.1');
     await once(server,'listening');
   }
@@ -253,6 +274,15 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);
+  async function relock(){
+    assert.equal((await post('agent/settings-lock')).status,200);
+    assert.equal((await recover()).status,200);
+  }
+  await interrupt('agent/save-preferences',{defaultVolume:42},relock);
+  await interrupt('run',{id:'wake'},relock);
+  await interrupt('add',{},relock);
+  await interrupt('list',{},relock);
+  assert.equal((await post('agent/preferences')).name,'TV');
   const now=Date.now;
   try {
     Date.now=()=>now()+121000;
@@ -273,6 +303,6 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   await post('agent/settings-lock');
   assert.equal((await unlock(pin)).status,403);
   assert.equal((await unlock('20174389')).status,200);
-  await post('forget');
+  await interrupt('agent/save-preferences',{name:'Updated'},()=>post('forget'));
   assert.equal((await unlock('20174389')).status,401);
 });
