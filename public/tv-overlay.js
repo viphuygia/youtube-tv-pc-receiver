@@ -1,5 +1,5 @@
 (() => {
-  if (window.__ytTvOverlayInstalled) return;
+  if (window!==window.top || location.origin!=='https://www.youtube.com' || !/^\/tv(?:\/|$)/.test(location.pathname) || window.__ytTvOverlayInstalled) return;
   window.__ytTvOverlayInstalled = true;
 
   // 1. Spoof Page Visibility API so YouTube TV stays connected to iPhone even when minimized
@@ -701,6 +701,7 @@
       const row1 = el('div', 'input-row');
       const inputZero = document.createElement('input');
       inputZero.type = 'text';
+      inputZero.readOnly=true;
       inputZero.className = 'text-input';
       inputZero.placeholder = 'VD: notepad.exe hoặc C:\\Scripts\\hide.bat';
       const bindTask=(input,key)=>{
@@ -722,7 +723,9 @@
         if (!draft.onZeroVolume.trim()) return;
         bridgeSend({ type: 'test_automation', trigger: 'zero_volume', command: draft.onZeroVolume.trim() });
       });
-      row1.appendChild(inputZero);
+      const clearZero=el('button','bar-btn','Bỏ');
+      clearZero.onclick=()=>{inputZero.value=draft.onZeroVolume='';inputZero.placeholder='Không chạy';};
+      row1.append(inputZero,clearZero);
       row1.appendChild(browseZeroBtn);
       row1.appendChild(testZeroBtn);
       sec1.appendChild(row1);
@@ -752,6 +755,7 @@
       const row2 = el('div', 'input-row');
       const inputWake = document.createElement('input');
       inputWake.type = 'text';
+      inputWake.readOnly=true;
       inputWake.className = 'text-input';
       inputWake.placeholder = 'VD: C:\\Scripts\\wake.bat (có thể để trống)';
       bindTask(inputWake,'onWake');
@@ -768,7 +772,9 @@
         if (!draft.onWake.trim()) return;
         bridgeSend({ type: 'test_automation', trigger: 'wake', command: draft.onWake.trim() });
       });
-      row2.appendChild(inputWake);
+      const clearWake=el('button','bar-btn','Bỏ');
+      clearWake.onclick=()=>{inputWake.value=draft.onWake='';inputWake.placeholder='Không chạy';};
+      row2.append(inputWake,clearWake);
       row2.appendChild(browseWakeBtn);
       row2.appendChild(testWakeBtn);
       sec2.appendChild(row2);
@@ -820,7 +826,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.6.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.7.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');

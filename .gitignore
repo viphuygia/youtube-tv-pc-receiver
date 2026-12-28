@@ -25,3 +25,8 @@ test-*.mjs
 inspect-*.mjs
 toggle-fullscreen.ps1
 *.lnk
+
+# Local TLS material
+*.pem
+*.key
+*.pfx

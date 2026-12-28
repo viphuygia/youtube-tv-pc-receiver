@@ -1,0 +1,395 @@
+let ws = null;
+let isPlaying = true;
+let isMuted = false;
+let isStandby = null;
+let needsLaunch = false;
+let pending = false;
+let revision = 0;
+const byId = id => document.getElementById(id);
+const errorBox = byId('actionError');
+
+function updateStandbyUi(standby) {
+  revision++;
+  if (needsLaunch && standby === false) standby = true;
+  isStandby = standby;
+  byId('nowPlaying').hidden = standby !== false;
+  byId('tvState').textContent = pending ? 'Đang gửi lệnh…' :
+    standby === null ? 'Chưa kết nối được TV' : needsLaunch ? 'YouTube TV chưa kết nối' :
+    standby ? 'TV đang ẩn' : 'TV đang hiển thị';
+  byId('hideTV').disabled = pending || standby !== false;
+  byId('wakeTV').disabled = pending || standby !== true;
+  byId('btn-standby').disabled = pending || standby === null;
+  byId('standby-text').textContent = standby ? 'Bật TV' : 'Ẩn TV';
+  if (standby !== false) {
+    byId('video-title').textContent = standby ? 'TV đang ở chế độ chờ' : 'Chưa có thông tin';
+    byId('video-id-display').textContent = standby ? 'Sẵn sàng nhận Cast' : '';
+    byId('playing-source').textContent = '';
+  }
+}
+
+function toggleStandby() { setStandby(!isStandby); }
+
+async function setStandby(next) {
+  if (pending || isStandby === null || next === isStandby) return;
+  pending = true;
+  errorBox.textContent = '';
+  updateStandbyUi(isStandby);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    // One request only. The server broadcasts the result over WebSocket.
+    const response = await fetch(next ? '/api/hide' : '/api/wake', {
+      method: 'POST', signal: controller.signal
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success || data.isStandby !== next) throw Error();
+    isStandby = next;
+    if (!next) setTimeout(syncStatus, 3500);
+  } catch {
+    errorBox.textContent = 'Chưa xác nhận được lệnh. Hãy kiểm tra TV và Wi-Fi.';
+    isStandby = null;
+  } finally {
+    clearTimeout(timeout);
+    pending = false;
+    updateStandbyUi(isStandby);
+    syncStatus();
+  }
+}
+
+function connectWs() {
+  if (document.hidden || window.pairNeeded) return;
+  if (ws && ws.readyState <= WebSocket.OPEN) return;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+  try {
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+      document.getElementById('conn-text').textContent = 'Đã kết nối máy tính';
+      document.getElementById('conn-text').className = 'text-emerald-400 font-medium';
+    };
+
+    ws.onclose = () => {
+      if (!byId('guard').hidden || window.pairNeeded) return;
+      document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-amber-400';
+      document.getElementById('conn-text').textContent = 'Đang kết nối lại...';
+      document.getElementById('conn-text').className = 'text-amber-400 font-medium';
+      if (window.pairNeeded) return;
+      setTimeout(syncStatus, 3000);
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'standby_state') {
+          updateStandbyUi(Boolean(data.isStandby));
+          if (data.video) updatePlayingInfo(data.video);
+          return;
+        }
+        if (data.type === 'control') {
+          if (data.action === 'preferencesChanged') window.dispatchEvent(new Event('tvpc-preferences'));
+          if (data.action === 'standby') updateStandbyUi(true);
+          if (data.action === 'wake') updateStandbyUi(false);
+        }
+        if (data.isStandby !== undefined) {
+          updateStandbyUi(Boolean(data.isStandby));
+        }
+        if (data.type === 'cast_video' && data.video && !data.isStandby) {
+          updateStandbyUi(false);
+          updatePlayingInfo(data.video);
+        }
+        if (data.preferredQuality || data.action==='setQuality') {
+          const q=data.preferredQuality||data.value;
+          byId('quality-display').textContent=({highres:'4K',hd1080:'1080p',hd720:'720p',large:'480p',auto:'Auto'})[q]||q;
+        }
+        if (typeof data.subtitlesEnabled==='boolean' || data.action==='setSubtitles')
+          showSubtitles(data.subtitlesEnabled??data.enabled, data.subtitlesLang||data.lang||'vi');
+        if (typeof data.volume === 'number') {
+          currentVolume = data.volume;
+          document.getElementById('volume-slider').value = currentVolume;
+          document.getElementById('volume-display').textContent = currentVolume + '%';
+        }
+        if (typeof data.isMuted === 'boolean') {
+          isMuted = data.isMuted;
+          updateMuteUi();
+        }
+        if (data.pairingCode) {
+          document.getElementById('tv-code-display').textContent = data.pairingCode;
+        }
+      } catch {}
+    };
+  } catch {
+    setTimeout(connectWs, 3000);
+  }
+}
+
+function updatePlayingInfo(video) {
+  if (video.title) document.getElementById('video-title').textContent = video.title;
+  if (video.videoId) {
+    document.getElementById('video-id-display').textContent = 'ID: ' + video.videoId;
+    document.getElementById('video-thumb').src = `https://img.youtube.com/vi/${video.videoId}/hqdefault.jpg`;
+  }
+  if (video.source) document.getElementById('playing-source').textContent = video.source;
+  if (typeof video.isPlaying === 'boolean') {
+    isPlaying = video.isPlaying;
+    updatePlayIcons();
+  }
+}
+
+function updatePlayIcons() {
+  if (isPlaying) {
+    document.getElementById('icon-pause').classList.remove('hidden');
+    document.getElementById('icon-play').classList.add('hidden');
+  } else {
+    document.getElementById('icon-pause').classList.add('hidden');
+    document.getElementById('icon-play').classList.remove('hidden');
+  }
+}
+
+function sendControl(action, value) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    byId('actionError').textContent='Remote mất kết nối. Hãy thử lại sau khi kết nối.';
+    syncStatus();
+    return;
+  }
+  byId('actionError').textContent='';
+  ws.send(JSON.stringify({ type:'control', action, value, offset:value }));
+  if (navigator.vibrate) navigator.vibrate(25);
+}
+
+function setQuality(q, label) {
+  const el = document.getElementById('quality-display');
+  if (el) el.textContent = label;
+  sendControl('setQuality', q);
+}
+
+function showSubtitles(enabled, lang) {
+  const el = document.getElementById('subtitles-display');
+  if (el) {
+    el.textContent = enabled ? ('Bật (' + lang.toUpperCase() + ')') : 'Đã tắt';
+    el.className = enabled ? 'font-mono text-emerald-400 font-bold text-[11px]' : 'font-mono text-red-400 font-bold text-[11px]';
+  }
+}
+function setSubtitles(enabled,lang) {
+  showSubtitles(enabled,lang);
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'control', action: 'setSubtitles', enabled, lang }));
+  }
+  if (navigator.vibrate) navigator.vibrate(25);
+}
+
+let currentVolume = 30;
+
+function updateMuteUi() {
+  const iconOn = document.getElementById('icon-volume-on');
+  const iconOff = document.getElementById('icon-volume-off');
+  const muteText = document.getElementById('mute-text');
+  if (isMuted) {
+    iconOn.classList.add('hidden');
+    iconOff.classList.remove('hidden');
+    muteText.textContent = 'Bật tiếng';
+    muteText.className = 'text-red-400 font-semibold';
+  } else {
+    iconOn.classList.remove('hidden');
+    iconOff.classList.add('hidden');
+    muteText.textContent = 'Tắt tiếng';
+    muteText.className = 'text-slate-200';
+  }
+}
+
+function toggleMute() {
+  isMuted = !isMuted;
+  updateMuteUi();
+  sendControl(isMuted ? 'mute' : 'unMute');
+}
+
+function changeVolume(delta) {
+  currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
+  document.getElementById('volume-slider').value = currentVolume;
+  document.getElementById('volume-display').textContent = currentVolume + '%';
+  if (isMuted) {
+    isMuted = false;
+    updateMuteUi();
+  }
+  sendControl('setVolume', currentVolume);
+}
+
+function onVolumeSliderChange(val) {
+  currentVolume = Number(val);
+  document.getElementById('volume-display').textContent = currentVolume + '%';
+  if (isMuted) {
+    isMuted = false;
+    updateMuteUi();
+  }
+  sendControl('setVolume', currentVolume);
+}
+
+function togglePlayPause() {
+  isPlaying = !isPlaying;
+  updatePlayIcons();
+  sendControl(isPlaying ? 'play' : 'pause');
+}
+
+function toggleFullscreen() {
+  sendControl('toggleFullscreen');
+}
+
+async function castVideo(videoId, title) {
+  errorBox.textContent='';
+  try {
+    const response=await fetch('/api/cast', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({videoId,title}), signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok || !(await response.json()).success) throw Error();
+    if (navigator.vibrate) navigator.vibrate(40);
+    return true;
+  } catch {
+    errorBox.textContent='PC chưa xác nhận phát video. Kiểm tra kết nối rồi thử lại.';
+    return false;
+  }
+}
+
+function extractVideoId(input) {
+  const match = input.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/)|youtu\.be\/|^)([\w-]{11})/);
+  return match ? match[1] : (input.length === 11 ? input : null);
+}
+
+async function castInputVideo() {
+  const input = document.getElementById('url-input').value.trim();
+  if (!input) return;
+
+  const vid = extractVideoId(input);
+  if (vid) {
+    if (await castVideo(vid, 'Cast từ iPhone Remote') && byId('url-input').value.trim()===input)
+      byId('url-input').value = '';
+  } else {
+    alert('Vui lòng dán link video YouTube hợp lệ hoặc ID 11 ký tự!');
+  }
+}
+
+async function pasteFromClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      document.getElementById('url-input').value = text;
+      castInputVideo();
+    }
+  } catch {
+    const input = prompt('Dán link video YouTube vào đây:');
+    if (input) {
+      document.getElementById('url-input').value = input;
+      castInputVideo();
+    }
+  }
+}
+
+// Continuous status sync with PC (polling every 2s as backup for WebSocket)
+let syncing = false;
+async function syncStatus() {
+  if (syncing || pending || document.hidden || !byId('guard').hidden) return;
+  syncing = true;
+  const start = revision;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const r = await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
+      if (r.status === 401) {
+        window.pairNeeded = true;
+        window.dispatchEvent(new Event('tvpc-lock'));
+        return;
+      }
+    const d = await r.json();
+    if (d.locked) { window.dispatchEvent(new Event('tvpc-guard')); return; }
+    if (!r.ok || typeof d.isStandby !== 'boolean') {
+      if (d.error) errorBox.textContent=d.error;
+      throw Error();
+    }
+    byId('lockNow').hidden=!d.protected;
+      connectWs();
+    if (start !== revision) return;
+      needsLaunch = d.mode === 'official-tv' && !d.cdpConnected && !d.isStandby;
+    updateStandbyUi(d.isStandby);
+    if (d.currentVideo && !d.isStandby) updatePlayingInfo(d.currentVideo);
+    if (d.pairingCode) byId('tv-code-display').textContent = d.pairingCode;
+  } catch {
+    if (start === revision) updateStandbyUi(null);
+  } finally {
+    clearTimeout(timeout);
+    syncing = false;
+  }
+}
+
+function initShortcutUrl() {
+  const urlBox = document.getElementById('shortcut-url-input');
+  if (urlBox) {
+      urlBox.value = `${window.location.origin}/remote#hide`;
+  }
+}
+
+async function copyShortcutUrl() {
+  const url = `${window.location.origin}/remote#hide`;
+  try {
+    await navigator.clipboard.writeText(url);
+    alert('Đã sao chép URL. Chọn tác vụ Mở URL trong Phím tắt trên iPhone.');
+  } catch {
+    prompt('Sao chép link này để dán vào Phím tắt iPhone:', url);
+  }
+}
+
+if (window.isSecureContext && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/remote-sw.js', { scope: '/remote' }).catch(console.warn);
+}
+if (navigator.standalone) byId('install').hidden = true;
+byId('btn-standby').disabled = true;
+initShortcutUrl();
+const shortcutHide = location.hash === '#hide';
+window.addEventListener('DOMContentLoaded', async () => {
+  await syncStatus();
+  if (shortcutHide && isStandby === false && confirm('Ẩn TV trên PC?')) setStandby(true);
+});
+setInterval(() => { if (!window.pairNeeded) syncStatus(); }, 15000);
+
+// Sync immediately when user unlocks iPhone or switches back to Safari
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    syncStatus();
+  }
+});
+
+function bind(key,handler,event='click') {
+  for(const el of document.querySelectorAll('[data-remote="'+key+'"]')) el.addEventListener(event,handler);
+}
+bind('installPWA', ()=>{ document.getElementById('instructions').showModal(); });
+bind('toggleFullscreen', ()=>{ toggleFullscreen(); });
+bind('setStandbytrue', ()=>{ setStandby(true); });
+bind('setStandbyfalse', ()=>{ setStandby(false); });
+bind('pasteFromClipboard', ()=>{ pasteFromClipboard(); });
+bind('clearVideoUrl', ()=>{ document.getElementById('url-input').value = ''; });
+bind('castInputVideo', ()=>{ castInputVideo(); });
+bind('seekRelativeMinus30', ()=>{ sendControl('seekRelative', -30); });
+bind('seekRelativeMinus10', ()=>{ sendControl('seekRelative', -10); });
+bind('togglePlayPause', ()=>{ togglePlayPause(); });
+bind('seekRelative10', ()=>{ sendControl('seekRelative', 10); });
+bind('seekRelative30', ()=>{ sendControl('seekRelative', 30); });
+bind('changeVolumeMinus10', ()=>{ changeVolume(-10); });
+bind('onVolumeSliderChange', function(){ onVolumeSliderChange(this.value); }, 'input');
+bind('changeVolume10', ()=>{ changeVolume(10); });
+bind('toggleMute', ()=>{ toggleMute(); });
+bind('resync', ()=>{ sendControl('resync'); });
+bind('toggleStandby', ()=>{ toggleStandby(); });
+bind('setQualityhighres4K', ()=>{ setQuality('highres', '4K'); });
+bind('setQualityhd10801080p', ()=>{ setQuality('hd1080', '1080p'); });
+bind('setQualityhd720720p', ()=>{ setQuality('hd720', '720p'); });
+bind('setQualitylarge480p', ()=>{ setQuality('large', '480p'); });
+bind('setQualityautoAuto', ()=>{ setQuality('auto', 'Auto'); });
+bind('setSubtitlesfalsevi', ()=>{ setSubtitles(false, 'vi'); });
+bind('setSubtitlestruevi', ()=>{ setSubtitles(true, 'vi'); });
+bind('setSubtitlestrueen', ()=>{ setSubtitles(true, 'en'); });
+bind('castVideoLXb3EKWsInQ4KN', ()=>{ castVideo('LXb3EKWsInQ', '4K Nature Costa Rica Wildlife'); });
+bind('castVideojfKfPfyJRdkLof', ()=>{ castVideo('jfKfPfyJRdk', 'Lofi Girl - Relax & Study'); });
+bind('castVideojNQXAC9IVRwMea', ()=>{ castVideo('jNQXAC9IVRw', 'Me at the zoo (First YouTube Video)'); });
+bind('castVideoM7lc1UVfMinusV', ()=>{ castVideo('M7lc1UVf-VE', 'YouTube Developers Demo'); });
+bind('copyShortcutUrl', ()=>{ copyShortcutUrl(); });

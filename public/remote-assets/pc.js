@@ -6,6 +6,40 @@
   $('localURL').textContent = 'http://localhost:' + (location.protocol === 'https:' ? '8547' : location.port || '8547') + '/remote#pair';
   $('networkWarning').hidden = isSecureContext;
 
+  function guard() {
+    if (!$('guard').hidden) return;
+    window.agentView.stop();
+    if (ws) ws.close();
+    $('guard').hidden=false;
+    $('lockNow').hidden=true;
+    $('tabs').hidden=$('pc').hidden=document.querySelector('main').hidden=true;
+    $('conn-text').textContent='Đã khóa';
+    $('screen').textContent=$('activity').textContent='';
+    for (const field of document.querySelectorAll('input[type=password]')) field.value='';
+    tasks=[];
+    document.querySelector('#guard input').focus();
+  }
+  window.addEventListener('tvpc-guard',guard);
+  $('lockNow').onclick=async()=>{
+    try {
+      const result=await api('agent/settings-lock');
+      if(result.locked) guard();
+    } catch { $('conn-text').textContent='Chưa xác nhận khóa'; }
+  };
+  for (const [form,input,action] of [['guardForm','guardPin','unlock'],['guardRecovery','guardCode','settings-unlock']]) {
+    $(form).onsubmit=async event=>{
+      event.preventDefault();
+      const code=$(input).value;
+      $(input).value='';
+      const button=event.target.querySelector('button');
+      button.disabled=true;
+      try {
+        await api('agent/'+action,{code});
+        location.reload();
+      } catch(e) { $('guardError').textContent=e.message; }
+      finally { button.disabled=false; }
+    };
+  }
   function print(text) {
     $('screen').textContent = ($('screen').textContent + '\n' + text).slice(-16000);
     $('screen').scrollTop = $('screen').scrollHeight;
@@ -13,6 +47,7 @@
 
   function lock() {
     window.agentView.stop();
+    $('guard').hidden=true;
     window.pairNeeded = true;
     $('tabs').hidden = true;
     $('pc').hidden = false;
@@ -96,6 +131,7 @@
   window.addEventListener('tvpc-task-refresh',()=>attempt(()=>refresh(true)));
   async function refresh(tasksOnly=false) {
     const d = await api('list');
+    if (d.locked) { guard(); return {tasks:[],history:[],status:'Đã khóa'}; }
     if (window.pairNeeded) return location.reload();
     tasks = d.tasks;
     $('workspace').hidden = false;

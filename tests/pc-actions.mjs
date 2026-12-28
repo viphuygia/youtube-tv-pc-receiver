@@ -146,10 +146,10 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/jobs')).unlocked,false);
   assert.equal((await phone('agent/jobs')).hasPin,true);
   assert.equal((await update('abc1234')).statusCode,403);
-  assert.equal((await phone('agent/unlock',{code:fixed})).statusCode,200);
+  assert.equal((await phone('agent/unlock',{code:fixed})).statusCode,403); // Never accept reusable PINs over LAN HTTP
   assert.equal((await changePin('826371')).statusCode,200);
   for(let i=0;i<5;i++) assert.equal((await phone('agent/unlock',{code:fixed})).statusCode,403);
-  assert.equal((await phone('agent/unlock',{code:'826371'})).statusCode,429);
+  assert.equal((await phone('agent/unlock',{code:'826371'})).statusCode,403);
   assert.equal((await changePin(null)).statusCode,200);
   assert.equal((await phone('agent/jobs')).hasPin,false);
   assert.equal((await phone('agent/unlock',{code:'826371'})).statusCode,403);
@@ -183,4 +183,78 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('list')).canEdit,true);
   await post('revoke',{},true);
   assert.equal((await phone('list')).statusCode,401);
+});
+
+test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and revocation', async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const https=await import('node:https');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tvpc-tls-'));
+  const config=path.join(dir,'remote.json');
+  const bin=path.join(process.env.ProgramFiles||'','Git','usr','bin','openssl.exe');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const openssl=fs.existsSync(bin)?bin:'openssl';
+  try {execFileSync(openssl,['version']);} catch {t.skip('OpenSSL required for the temporary test certificate');return;}
+  execFileSync(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost',
+    '-addext','subjectAltName=IP:127.0.0.1,DNS:pc.lan','-keyout','key.pem','-out','cert.pem'],{cwd:dir,stdio:'ignore'});
+  const cert=fs.readFileSync(path.join(dir,'cert.pem'));
+  const key=fs.readFileSync(path.join(dir,'key.pem'));
+  let cookie='', receiver, server;
+  async function start() {
+    const app=express();
+    app.use(express.json());
+    receiver=installPcActions(app,{config,settings:async()=>({}),status:()=>''});
+    server=https.createServer({cert,key},app).listen(0,'127.0.0.1');
+    await once(server,'listening');
+  }
+  await start();
+  t.after(()=>server.close());
+  const post=(action,body={})=>new Promise((resolve,reject)=>{
+    const request=https.request({host:'127.0.0.1',port:server.address().port,ca:cert,method:'POST',
+      path:'/api/pc/'+action,headers:{Host:'pc.lan',Origin:'https://pc.lan','Content-Type':'application/json','X-TV-PC':'1',Cookie:cookie}},res=>{
+      let raw='';
+      res.on('data',chunk=>raw+=chunk);
+      res.on('end',()=>resolve({status:res.statusCode,...JSON.parse(raw),cookie:res.headers['set-cookie']?.[0]}));
+    });
+    request.on('error',reject);request.end(JSON.stringify(body));
+  });
+  const paired=await post('pair',{code:receiver.issuePin()});
+  assert.match(paired.cookie,/Secure/);
+  cookie=paired.cookie.split(';')[0];
+  const unlock=code=>post('agent/unlock',{code});
+  const recover=()=>post('agent/settings-unlock',{code:receiver.issuePin(undefined,'settings')});
+  const save=pin=>post('agent/maintenance-pin',{pin,protect:true});
+  const pin='93061528';
+  assert.equal((await save(pin)).status,403);
+  assert.equal((await recover()).status,200);
+  assert.equal((await save('12345678')).status,400);
+  assert.equal((await save(pin)).status,200);
+  assert.ok(!fs.readFileSync(config,'utf8').includes(pin));
+  await post('agent/settings-lock');
+  assert.equal((await post('list')).locked,true);
+  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup'])
+    assert.equal((await post(route)).status,403);
+  assert.equal((await unlock(pin)).status,200);
+  assert.equal((await post('agent/jobs')).canEdit,true);
+  const now=Date.now;
+  try {
+    Date.now=()=>now()+121000;
+    assert.equal((await save(null)).status,403);
+    assert.equal((await post('agent/jobs')).canEdit,true);
+    Date.now=()=>now()+901000;
+    assert.equal((await post('list')).locked,true);
+    assert.equal((await post('run')).status,403);
+  } finally { Date.now=now; }
+  assert.equal((await unlock(pin)).status,200);
+  await post('agent/settings-lock');
+  for(let i=0;i<5;i++) assert.equal((await unlock('99991234')).status,403);
+  await new Promise(resolve=>server.close(resolve));
+  await start();
+  assert.equal((await unlock(pin)).status,429);
+  assert.equal((await recover()).status,200);
+  assert.equal((await save('20174389')).status,200);
+  await post('agent/settings-lock');
+  assert.equal((await unlock(pin)).status,403);
+  assert.equal((await unlock('20174389')).status,200);
+  await post('forget');
+  assert.equal((await unlock('20174389')).status,401);
 });

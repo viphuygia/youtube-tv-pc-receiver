@@ -54,20 +54,28 @@ function validClient(req: http.IncomingMessage, secure: boolean) {
   return name === req.socket.localAddress?.replace(/^::ffff:/, '') ||
     name === os.hostname().toLowerCase() || (secure && name === tlsHost);
 }
+const tlsDir=path.join(process.env.LOCALAPPDATA || os.homedir(),'TV-PC','https');
+const certFile=path.join(tlsDir,'cert.pem'), keyFile=path.join(tlsDir,'key.pem');
+const useLocalCert=!process.env.TVPC_TLS_CERT && !process.env.TVPC_TLS_KEY &&
+  (fs.existsSync(certFile)||fs.existsSync(keyFile));
 const tlsHost = process.env.TVPC_TLS_HOST?.toLowerCase();
 const remoteSockets = new Map<WebSocket, http.IncomingMessage>();
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin' });
+  if (req.path.startsWith('/api/') && !isLoopback(req) && (tlsCert||tlsKey) && !req.secure)
+    return res.status(403).json({error:'Hãy quét lại QR Remote trên TV để mở HTTPS.'});
   if (!validClient(req, req.secure) || (req.get('sec-fetch-site') === 'cross-site' && req.path.startsWith('/api/')))
     return res.sendStatus(403);
   next();
 });
 
 // Handle body formats
-app.use(express.json());
+app.use(express.json({limit:'32kb'}));
 app.use(express.urlencoded({ extended: true }));
 const paired = installPcActions(app, {
+  tlsReady:()=>secureRemote,
+  requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
   preferences: remotePreferences,
   update: remoteUpdate,
   control:(action,value)=>{
@@ -85,7 +93,7 @@ const paired = installPcActions(app, {
     return result;
   },
   onChange: () => {
-    for (const [ws, req] of remoteSockets) if (!paired(req)) ws.close(1008, 'Pair again');
+    for (const [ws, req] of remoteSockets) if (!paired.allowed(req)) ws.close(1008, 'Locked');
   },
   config: path.join(__dirname, '.remote-apps.json'),
   pick: pickAutomationFile,
@@ -100,6 +108,7 @@ app.use('/api', (req, res, next) => {
   if (isLoopback(req)) return next();
   if ((tlsCert || tlsKey) && !req.secure) return res.sendStatus(403);
   if (!paired(req)) return res.status(401).json({ error: 'Cần ghép đôi với TV PC.' });
+  if (!paired.allowed(req)) return res.status(403).json({locked:true});
   if (!['/status', '/cast', '/standby', '/hide', '/wake', '/toggle', '/resync'].includes(req.path))
     return res.sendStatus(403);
   if (req.method !== 'POST' && req.path !== '/status') return res.sendStatus(405);
@@ -111,15 +120,19 @@ function socketServer(listener: http.Server | https.Server, secure: boolean) {
   return new WebSocketServer({
     server: listener, path: '/ws', maxPayload: 65536,
     verifyClient: ({ req }: { req: http.IncomingMessage }) => validClient(req, secure) &&
-      (isLoopback(req) || (Boolean(req.headers.origin) && (secure || !(tlsCert || tlsKey)) && paired(req)))
+      (isLoopback(req) || (Boolean(req.headers.origin) && (secure || !(tlsCert || tlsKey)) && paired.allowed(req)))
   });
 }
 const wss = socketServer(server, false);
+setInterval(()=>{
+  for (const [client,request] of remoteSockets)
+    if (!paired.allowed(request)) client.close(1008,'Locked');
+},1000).unref();
 
 const PORT = Number(process.env.PORT) || 8547;
 const tlsPort = Number(process.env.TVPC_HTTPS_PORT) || 8548;
-const tlsCert = process.env.TVPC_TLS_CERT;
-const tlsKey = process.env.TVPC_TLS_KEY;
+const tlsCert = useLocalCert ? certFile : process.env.TVPC_TLS_CERT;
+const tlsKey = useLocalCert ? keyFile : process.env.TVPC_TLS_KEY;
 let secureRemote = false;
 function remoteUrl(ip: string) {
   return secureRemote
@@ -715,6 +728,10 @@ async function handleTvOverlayMessage(msg: any) {
 
   if (msg.type === 'save_automation' && msg.settings) {
     const s = msg.settings;
+    for (const key of ['onZeroVolume','onWake']) {
+      if (typeof s[key]==='string' && s[key].trim() && s[key].trim()!==lastPicked.get(key) &&
+          s[key]!==persistentStore.map.get('automation.'+key)) return;
+    }
     if (validVolume(s.defaultVolume)) await persistentStore.set('tv.defaultVolume',s.defaultVolume);
     if (typeof s.onZeroVolume === 'string') await persistentStore.set('automation.onZeroVolume', s.onZeroVolume.trim());
     if (typeof s.onWake === 'string') await persistentStore.set('automation.onWake', s.onWake.trim());
@@ -753,6 +770,9 @@ async function handleTvOverlayMessage(msg: any) {
   }
 
   if (msg.type === 'test_automation') {
+    const key=msg.trigger==='wake'?'onWake':'onZeroVolume';
+    if (typeof msg.command!=='string'||!msg.command||
+        (msg.command!==lastPicked.get(key)&&msg.command!==persistentStore.map.get('automation.'+key))) return;
     const result = await runCustomAutomation(msg.trigger || 'zero_volume', msg.command);
     sendToTvOverlay({ type: 'automation_test_result', ...result });
     return;
@@ -761,6 +781,7 @@ async function handleTvOverlayMessage(msg: any) {
   if (msg.type === 'browse_automation_file') {
     const target = msg.target === 'wake' ? 'wake' : 'zero_volume';
     const res = await pickAutomationFile();
+    if (res.path) lastPicked.set(target==='wake'?'onWake':'onZeroVolume',res.path);
     if (res.path || res.error) {
       sendToTvOverlay({ type: 'browse_file_result', target, path: res.path, error: res.error });
     }
@@ -800,7 +821,13 @@ async function pollCdpTargets() {
     if (!Array.isArray(targets)) return;
 
     const pages = targets.filter(t => t?.type === 'page' && typeof t.webSocketDebuggerUrl === 'string' && typeof t.url === 'string');
-    const target = pages.find(t => t.url.includes('youtube.com/tv')) || pages.find(t => t.url.includes('youtube.com'));
+    const target = pages.find(t => {
+      try {
+        const url=new URL(t.url), socket=new URL(t.webSocketDebuggerUrl);
+        return url.origin==='https://www.youtube.com' && /^\/tv(?:\/|$)/.test(url.pathname) &&
+          socket.protocol==='ws:' && socket.hostname==='127.0.0.1' && socket.port===String(CDP_PORT);
+      } catch { return false; }
+    });
     if (!target) return;
 
     cdpTargetId = target.id || '';
@@ -810,7 +837,7 @@ async function pollCdpTargets() {
     ws.on('open', () => {
       cdpConnecting = false;
       cdpNewDocScriptId = '';
-      console.log(`[CDP Bridge] Đã kết nối tới YouTube TV (${target.url})`);
+      console.log('[CDP Bridge] Đã kết nối tới YouTube TV');
       const bootstrapScript = buildBootstrapOverlayScript();
       cdpSend('Page.enable');
       cdpSend('Runtime.enable');
@@ -833,14 +860,21 @@ async function pollCdpTargets() {
     });
 
     const pinContexts = new Set<number>();
+    const tvContexts = new Set<number>();
     ws.on('message', (raw: Buffer | string) => {
       try {
         const evt = JSON.parse(raw.toString());
+        if (cdpWs!==ws) return;
+        const ctx=evt.params?.context;
+        if (evt.method==='Runtime.executionContextCreated' && ctx?.origin==='https://www.youtube.com' && ctx.auxData?.isDefault)
+          tvContexts.add(ctx.id);
         if (evt.method === 'Runtime.executionContextCreated' && evt.params?.context?.name === 'TVPC-Pair') {
           pinContexts.add(evt.params.context.id);
         } else if (evt.method === 'Runtime.executionContextDestroyed') {
+          tvContexts.delete(evt.params.executionContextId);
           pinContexts.delete(evt.params.executionContextId);
         } else if (evt.method === 'Runtime.executionContextsCleared') {
+          tvContexts.clear();
           pinContexts.clear();
         } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__tvpcRequestPin') {
           const contextId = evt.params.executionContextId;
@@ -859,6 +893,7 @@ async function pollCdpTargets() {
         } else if (evt.id && evt.id === cdpRegisterScriptMsgId && evt.result?.identifier) {
           cdpNewDocScriptId = evt.result.identifier;
         } else if (evt.method === 'Runtime.bindingCalled' && evt.params?.name === '__ytTvBridge') {
+          if (!tvContexts.has(evt.params.executionContextId) || evt.params.payload.length>16384) return;
           const payload = JSON.parse(evt.params.payload || '{}');
           handleTvOverlayMessage(payload).catch(() => {});
         } else if (evt.method === 'Page.frameNavigated' && !evt.params?.frame?.parentId) {
@@ -902,8 +937,9 @@ function startCdpBridgePoller() {
 
 // ==========================================
 // CUSTOM AUTOMATION ACTIONS & TRIGGER ENGINE
-// Cho phép người dùng cấu hình app / script tự động chạy khi âm lượng về 0 (Mute) hoặc khi đánh thức TV
+  // Tự động chạy tệp đã chọn khi âm lượng về 0 hoặc khi đánh thức TV
 // ==========================================
+const lastPicked=new Map<string,string>();
 async function pickAutomationFile(): Promise<{ path: string; error?: string }> {
   if (process.platform !== 'win32') return { path: '', error: 'Chỉ hỗ trợ trên Windows.' };
 
@@ -981,28 +1017,9 @@ async function runCustomAutomation(trigger: 'zero_volume' | 'wake', customCmd?: 
         return {success:true};
       }
       const unquoted = trimmed.replace(/^"|"$/g, '');
-      const isExistingFile = fs.existsSync(unquoted);
-      const isBatchFile = /\.(bat|cmd)$/i.test(unquoted);
-      const launchCwd = isExistingFile ? path.dirname(unquoted) : undefined;
-      console.log(`[Automation Trigger] Kích hoạt tác vụ tự động hóa [${trigger}]: "${trimmed}"`);
-      if (process.platform === 'win32') {
-        const launchCmd = isBatchFile && isExistingFile
-          ? `start "" cmd.exe /c "${unquoted}"`
-          : (isExistingFile ? `start "" "${unquoted}"` : `start "" ${trimmed}`);
-        // Khởi chạy độc lập bằng start "" để không làm treo tiến trình server Node.js
-        exec(launchCmd, { cwd: launchCwd, windowsHide: true }, (error) => {
-          if (error) {
-            exec(isExistingFile ? `"${unquoted}"` : trimmed, { cwd: launchCwd, windowsHide: true }, (err2) => {
-              if (err2) {
-                console.error(`[Automation Trigger Error] Lỗi khi chạy lệnh [${trigger}]:`, err2.message);
-              }
-            });
-          }
-        });
-      } else {
-        exec(trimmed);
-      }
-      return { success: true, command: trimmed };
+      // Paths are passed to the same fixed launcher as PC-approved tasks.
+      await startTask(unquoted,{time:Date.now(),name:path.basename(unquoted),state:'Đang mở',output:''});
+      return { success:true };
     }
   } catch (err: any) {
     console.error(`[Automation Trigger Exception]`, err);
@@ -1996,6 +2013,20 @@ ytReceiver.on('senderDisconnect', (sender: any, implicit?: boolean) => {
   // Tuyệt đối không dừng video và không ẩn TV khi mất kết nối từ điện thoại.
 });
 
+// Only the receiver reports player state. Rebuild commands before forwarding.
+function remoteControl(input:any) {
+  if (input?.type!=='control') return;
+  const {action,value,enabled,lang}=input;
+  if (['play','pause','mute','unMute','toggleFullscreen','resync'].includes(action))
+    return {type:'control',action};
+  if ((action==='setVolume' && Number.isInteger(value) && value>=0 && value<=100) ||
+      (action==='seekRelative' && [-30,-10,10,30].includes(value)) ||
+      (action==='setQuality' && ['auto','large','hd720','hd1080','highres'].includes(value)))
+    return {type:'control',action,value};
+  if (action==='setSubtitles' && typeof enabled==='boolean' && ['vi','en'].includes(lang))
+    return {type:'control',action,enabled,lang};
+}
+
 // WebSocket connection for the TV screen and iPhone Remote
 wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
   if (!isLoopback(req)) remoteSockets.set(ws, req);
@@ -2023,11 +2054,15 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
   }
 
   ws.on('message', async (raw: Buffer | string) => {
-    if (remoteSockets.has(ws) && !paired(req)) return ws.close(1008);
+    if (remoteSockets.has(ws) && !paired.allowed(req)) return ws.close(1008);
     if (Date.now() - since > 1000) { since = Date.now(); messages = 0; }
     if (++messages > 100) return ws.close(1008, 'Slow down');
     try {
-      const data = JSON.parse(raw.toString());
+      let data = JSON.parse(raw.toString());
+      if (remoteSockets.has(ws)) {
+        data=remoteControl(data);
+        if (!data) return;
+      }
 
       // Đồng bộ thời gian thực (position, duration, seekableStart, seekableEnd, playerState) từ YouTube IFrame Player trên PC gửi về
       if (data.type === 'player_sync') {
@@ -2509,6 +2544,8 @@ app.get('/api/remote-qr', requireLocalhost, async (_req, res) => {
 app.get('/remote', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.set('X-Frame-Options', 'DENY');
+  res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://img.youtube.com https://i.ytimg.com; connect-src 'self' "+(req.secure?'wss://':'ws://')+req.get('host')+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.set('Permissions-Policy','camera=(),microphone=(),geolocation=()');
   res.sendFile(path.resolve(__dirname, 'public', 'remote.html'));
 });
 
@@ -2521,6 +2558,7 @@ app.post('/api/cast', async (req, res) => {
   const url = body?.url || (typeof req.body === 'string' ? req.body : '');
   let targetId = body?.videoId || '';
 
+  if (typeof url!=='string' || url.length>2048) return res.sendStatus(400);
   if (url) {
     const match = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/);
     if (match && match[1]) targetId = match[1];
@@ -2530,6 +2568,8 @@ app.post('/api/cast', async (req, res) => {
     }
   }
 
+  if (typeof targetId!=='string'||!/^[a-zA-Z0-9_-]{11}$/.test(targetId) ||
+      (body?.title!=null && (typeof body.title!=='string'||body.title.length>256))) return res.sendStatus(400);
   if (targetId) {
     if (isStandby) {
       await exitStandbyMode('Cast từ Web / iPhone');
@@ -2599,6 +2639,7 @@ app.get('/api/status', (req, res) => {
     subtitlesEnabled,
     subtitlesLang,
     receiverStartedAt,
+    protected:!isLoopback(req) && paired.protected(),
     connectedScreenClients: connectedClients.size
   });
 });
@@ -3365,6 +3406,7 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa'
     });
+    app.use((req,res,next)=>isLoopback(req)?next():res.sendStatus(403));
     app.use(vite.middlewares);
   } else if (hasDist) {
     // Tự động ánh xạ file bundle .js / .css mới nhất nếu trình duyệt còn lưu cache tên hash cũ (chống tuyệt đối lỗi màn hình trắng)
@@ -3424,7 +3466,7 @@ async function startServer() {
   if (tlsCert && tlsKey) {
     try {
       const secured = https.createServer({
-        cert: fs.readFileSync(tlsCert), key: fs.readFileSync(tlsKey)
+        minVersion:'TLSv1.2', cert: fs.readFileSync(tlsCert), key: fs.readFileSync(tlsKey)
       }, app);
       const sockets = socketServer(secured, true);
       sockets.on('connection', (client, req) => wss.emit('connection', client, req));

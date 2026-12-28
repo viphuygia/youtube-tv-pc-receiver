@@ -1,5 +1,19 @@
 # TV PC trên iPhone
 
+## TV PC 1.7.0
+
+- **PIN bảo vệ** khóa PWA, lệnh TV, tác vụ PC, nhật ký và cài đặt. Dùng PIN riêng 8–12 số để mở 15 phút. Nhấn **Khóa** để khóa ngay. PIN bảo trì cũ không tự chuyển thành PIN bảo vệ.
+- **HTTPS** · Đặt chứng chỉ PEM khớp địa chỉ truy cập và được iPhone tin cậy tại `%LOCALAPPDATA%\TV-PC\https\cert.pem`, đặt khóa riêng tương ứng tại `key.pem` cùng thư mục. Khởi động lại TV PC, quét lại QR và ghép đôi qua HTTPS. Không bỏ qua cảnh báo chứng chỉ. Các biến TVPC_TLS_CERT và TVPC_TLS_KEY được ưu tiên nếu đã cấu hình.
+- **Thiết lập** · Mở **Máy tính → Cài đặt** trên iPhone, xác thực bằng **PIN → Mã cài đặt** từ TV một lần. Chọn **Đặt PIN bảo vệ** hoặc **Đổi hoặc xóa PIN**, bật **Bảo vệ toàn bộ remote bằng PIN**, nhập hai lần rồi lưu. Cũng có thể đặt tại http://localhost:8547/remote#pc trên PC đã bật HTTPS.
+- **Tương thích** · HTTP qua LAN chỉ dùng mã một lần khi chưa bật TLS. Khi đã cấu hình TLS, các yêu cầu điều khiển từ LAN phải qua HTTPS. Tự động hóa Windows dùng tệp EXE, CMD, BAT hoặc PS1 trên PC. Chọn lại tệp nếu trước đây nhập chuỗi lệnh kèm tham số.
+- **Phạm vi** · PIN bảo vệ giao diện remote. Tài khoản Windows tại PC, YouTube Cast và DIAL hoạt động riêng. Không mở cổng ra Internet.
+
+### Thiết lập và khôi phục
+
+1. Nếu dùng PWA đã lưu địa chỉ HTTP, thêm lại từ địa chỉ HTTPS. Có thể dùng tên miền nội bộ khớp chứng chỉ bằng biến TVPC_TLS_HOST. Chỉ cấp quyền đọc khóa riêng cho tài khoản chạy TV PC. Không đưa khóa vào thư mục web.
+2. Nhập sai 5 lần trong 15 phút sẽ tạm chặn thử PIN kể cả sau khi khởi động lại. Dùng mã một lần trên TV để khôi phục. Điện thoại mới, phiên ghép đôi hết hạn hoặc bị thu hồi vẫn cần ghép đôi lại. Khi mất điện thoại, thu hồi thiết bị và đổi PIN.
+3. Nếu không mở được HTTPS, kiểm tra vị trí, hạn dùng, tên máy và quyền đọc cặp chứng chỉ. Mở localhost trên PC để quản trị. Không gửi mã, cookie hoặc khóa riêng khi báo lỗi.
+
 ## TV PC 1.6.0
 
 1. Ghép đôi iPhone như trước. Trên TV, chọn **PIN → Mã cài đặt** hoặc **Cài đặt → Mã cài đặt**.
@@ -7,7 +21,7 @@
 3. Trong **Tác vụ**, tạo nút âm lượng, tắt/bật tiếng, phát hoặc tạm dừng ngay trên iPhone. Với ứng dụng Windows, chọn **Thêm tác vụ** rồi duyệt tệp trên PC. Có thể đổi tên hoặc gỡ tác vụ khỏi danh sách.
 4. Trong **Cài đặt**, chọn ứng dụng đã duyệt khi ẩn/bật TV, chạy thử và lưu. Có thể sửa tên Cast, âm lượng mặc định, màn hình, tự khởi động, đổi PIN bảo trì và ngắt các điện thoại khác. PWA đồng bộ thay đổi khi đang mở. Nếu có bản nháp, chọn **Đồng bộ lại từ PC** để tải lại.
 
-PIN bảo trì vẫn dùng để cập nhật và quản lý phần mềm. Để thay đổi cấu hình từ iPhone cần mã cài đặt trên TV. Chỉ sử dụng trên mạng riêng tin cậy, ưu tiên HTTPS. Mọi điện thoại đã ghép đôi đều chạy được các tác vụ đã duyệt. TV PC không cung cấp phiên PowerShell quản trị từ xa.
+PIN bảo trì vẫn dùng để cập nhật và quản lý phần mềm. Khi chưa bật PIN bảo vệ, thay đổi cấu hình từ iPhone cần mã cài đặt trên TV. Chỉ sử dụng trên mạng riêng tin cậy, ưu tiên HTTPS. Mọi điện thoại đã ghép đôi đều chạy được các tác vụ đã duyệt. TV PC không cung cấp phiên PowerShell quản trị từ xa.
 
 
 Với bản ZIP dùng **TV-PC.cmd**. Xem [hướng dẫn theo dõi máy camera và bảo trì](CAMERA.md) để dùng cảm biến, nhật ký, ổ đĩa, WinGet và Windows Update.
@@ -50,7 +64,7 @@ Chạy `npm run build:remote` sau khi đổi lớp Tailwind của remote, sau đ
 ## PIN và âm lượng
 
 - Bấm **PIN** cạnh **QR Remote** trên TV để lấy mã ghép đôi dùng một lần trong 2 phút.
-- Tại PC mở http://localhost:8547/remote#pc → Cài đặt → Đặt PIN bảo trì. Dùng 6–12 chữ số riêng, không dùng lại PIN điện thoại. Có thể đổi hoặc xóa tại đây. Mỗi lần mở quyền trên iPhone đã ghép đôi có hiệu lực 15 phút. Sau 5 lần sai, chờ 15 phút hoặc dùng mã một lần do PC cấp. Ưu tiên HTTPS vì HTTP truyền mã qua mạng mà không mã hóa.
+- Khi đã có HTTPS, có thể đặt PIN chỉ dùng bảo trì bằng cách bỏ chọn bảo vệ toàn bộ remote. Dùng 6–12 chữ số riêng, không dùng lại PIN điện thoại. Có thể đổi hoặc xóa tại đây. Mỗi lần mở quyền trên iPhone đã ghép đôi có hiệu lực 15 phút. Sau 5 lần sai, chờ 15 phút hoặc dùng mã một lần do PC cấp. Ưu tiên HTTPS vì HTTP truyền mã qua mạng mà không mã hóa.
 - Trong Cài đặt trên TV hoặc iPhone, lưu mức âm lượng khi mở TV (1–100%, mặc định 30%). Mức 0 dành cho chế độ ẩn TV.
 - Chọn **Thao tác nhanh** hoặc **Chạy ngay** thay cho việc gõ lệnh. TV PC vẫn chạy với quyền người dùng thông thường.
 

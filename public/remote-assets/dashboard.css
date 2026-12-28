@@ -113,3 +113,16 @@ body [hidden] { display:none !important; }
 #pc .task { flex-wrap:wrap; }
 #pc .task b { flex-basis:110px; overflow-wrap:anywhere; }
 #pc #manageTasks, #pc #addTask { width:100%; border:1px solid #374258; border-radius:12px; padding:10px; }
+
+body:has(#guard:not([hidden])) > :not(header,#guard,script) { display:none!important; }
+#guard { width:min(420px,92%); margin:8vh auto auto; padding:20px; border:1px solid #334155; border-radius:18px; background:#121827; color:#f3f6ff; }
+#guard h2 { font-weight:750; font-size:24px; margin-bottom:18px; }
+#guard input { width:100%; padding:12px; margin:8px 0 12px; background:#080d16; border:1px solid #56657c; border-radius:12px; text-align:center; font-size:22px; letter-spacing:.14em; }
+#guard button { display:block; width:100%; background:#ce1732; color:white; font-weight:700; padding:14px; border-radius:12px; }
+#guard summary { margin:18px 0 10px; cursor:pointer; }
+#guardError,#secureHelp { color:#ffcb8f; margin:10px 0; }
+
+body:has(#guard:not([hidden])) header button, body:has(#lockNow:not([hidden])) #install { display:none; }
+#lockNow { background:#233149; border-radius:12px; padding:0 14px; }
+#secureStatus { margin:12px 0; color:#a6ddcf; }
+#secureHelp { overflow-wrap:anywhere; }

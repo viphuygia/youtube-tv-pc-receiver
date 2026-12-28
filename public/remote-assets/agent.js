@@ -35,7 +35,11 @@ window.agentView = (() => {
     } catch(e) { $('accessNote').textContent=error(e); }
   };
   $('lockSettings').onclick=async()=>{
-    try { await call('settings-lock'); await jobs(); refreshTasks(); $('bootNote').textContent=''; }
+    try {
+      const result=await call('settings-lock');
+      if (result.locked) { window.dispatchEvent(new Event('tvpc-guard')); return; }
+      await jobs(); refreshTasks(); $('bootNote').textContent='';
+    }
     catch(e) { $('accessNote').textContent=error(e); }
   };
   $('forgetOthers').onclick=async()=>{
@@ -310,14 +314,29 @@ window.agentView = (() => {
     unlocked=result.unlocked;
     $('applyTV').disabled=!unlocked;
     $('deletePin').hidden=!result.hasPin;
-    $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN bảo trì':'Đặt PIN bảo trì';
-    $('unlockLabel').textContent=result.hasPin?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
-    $('maintDigits').maxLength=result.hasPin?12:6;
+    $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN':'Đặt PIN bảo vệ';
+    $('lockNow').hidden=local || !result.protected;
+    $('secureStatus').textContent=(local?'Trên PC':location.protocol==='https:'?'HTTPS':'HTTP chưa mã hóa')+
+      (result.protected?' · PIN bảo vệ đang bật':' · Chưa bật PIN bảo vệ');
+    $('secureHelp').hidden=result.pinAllowed && result.tlsReady;
+    $('pinEditor').hidden=!result.pinAllowed || !result.tlsReady;
+    $('protectRemote').disabled=!result.tlsReady;
+    if (!$('pinEditor').open) $('protectRemote').checked=result.hasPin?result.protected:result.tlsReady;
+    $('protectRemote').onchange=()=>{
+      const protect=$('protectRemote').checked;
+      $('newPin').pattern=protect?'[0-9]{8,12}':'[0-9]{6,12}';
+      $('newPin').placeholder=protect?'8–12 chữ số':'6–12 chữ số';
+      $('protectionHint').textContent=protect?'PIN này mở toàn bộ remote và cài đặt trong 15 phút. Dùng PIN riêng, không dùng PIN mở máy.':'Chỉ mở bảo trì. Sửa cài đặt vẫn cần mã từ TV.';
+    };
+    $('protectRemote').onchange();
+    $('unlockLabel').textContent=result.hasPin&&result.pinAllowed?'PIN bảo trì hoặc mã một lần':'Mã bảo trì từ Cài đặt trên PC';
+    $('maintDigits').maxLength=result.hasPin&&result.pinAllowed?12:6;
     clearTimeout(editTimer);
     editState(local||result.canEdit);
     $('accessNote').textContent=result.canEdit&&!local?'Mở đến '+new Date(result.editUntil).toLocaleTimeString('vi-VN'):'';
     if (!local && result.canEdit) editTimer=setTimeout(()=>{
       editState(false);
+      if (result.protected) window.dispatchEvent(new Event('tvpc-guard'));
       $('accessNote').textContent='Đã hết quyền cài đặt.';
       refreshTasks();
     },result.editRemaining+100);
@@ -333,10 +352,12 @@ window.agentView = (() => {
   }
   async function savePin(pin) {
     try {
-      await call('maintenance-pin',{pin});
+      const protect=$('protectRemote').checked;
+      await call('maintenance-pin',{pin,protect});
+      $('pinEditor').open=false;
       $('pinForm').reset();
       $('permitCode').textContent='';
-      $('pinNote').textContent=pin?'Đã lưu PIN bảo trì.':'Đã xóa PIN bảo trì.';
+      $('pinNote').textContent=pin?(protect?'Đã bật PIN bảo vệ. Chọn Khóa để thử.':'Đã lưu PIN bảo trì.'):'Đã xóa PIN.';
       await jobs();
     } catch(e) { $('pinNote').textContent=error(e); }
   }
@@ -347,7 +368,7 @@ window.agentView = (() => {
     savePin(pin);
   };
   $('deletePin').onclick=()=>{
-    if(confirm('Xóa PIN và đóng các phiên bảo trì?')) savePin(null);
+    if(confirm('Xóa PIN và tắt bảo vệ remote? Điện thoại đã ghép đôi sẽ dùng được các nút TV.')) savePin(null);
   };
   $('permit').onclick=async()=>{
     try {
