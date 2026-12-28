@@ -35,7 +35,9 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   const app = express();
   app.use(express.json());
   const calls = [];
+  let cameraChanges=0;
   const receiver = installPcActions(app, {
+    cameraChanged:()=>cameraChanges++,
     control:()=>{},
     setStartup:async mode=>mode,
     update:async target=>target ? {applied:target} : {latestCommit:'abc1234'},
@@ -108,6 +110,11 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   const settings=()=>receiver.issuePin(reason=>ended.push(reason),'settings');
   assert.equal((await phone('agent/startup',{mode:'remote'})).statusCode,403);
   assert.equal((await phone('agent/save-preferences',{})).statusCode,403);
+  const watch={section:'watch',revision:0,app:'Camera',screens:2};
+  const recording={section:'recording',revision:0,streams:3,bitrate:3.5,drive:'D:'};
+  const saveCamera=body=>phone('agent/save-camera',body);
+  assert.equal((await post('agent/camera')).statusCode,401);
+  assert.equal((await saveCamera(watch)).statusCode,403);
   assert.equal((await phone('preset',{name:'A',control:'play'})).statusCode,401);
   assert.equal((await edit(receiver.issuePin())).statusCode,403);
   const expired=settings();
@@ -120,6 +127,17 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await edit(otp)).statusCode,403);
   assert.equal((await phone('agent/jobs')).canEdit,true);
   assert.equal((await phone('agent/save-preferences',{})).statusCode,200);
+  assert.equal((await saveCamera({...watch,screens:5})).statusCode,400);
+  assert.equal((await saveCamera({...recording,bitrate:0})).statusCode,400);
+  assert.equal((await saveCamera({...recording,drive:'D:/folder'})).statusCode,400);
+  assert.equal((await saveCamera(watch)).camera.watch.revision,1);
+  assert.equal((await post('agent/save-camera',{...watch,screens:3},true)).statusCode,409);
+  assert.equal((await saveCamera(recording)).camera.recording.revision,1);
+  assert.equal(cameraChanges,2);
+  const camera=(await post('agent/camera',{},true)).camera;
+  assert.deepEqual(camera.watch,{revision:1,app:'Camera',screens:2});
+  assert.deepEqual(camera.recording,{revision:1,drive:'D:',streams:3,bitrate:3.5});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'config.json'),'utf8')).camera,camera);
   assert.equal((await phone('add',{file:'not-approved.exe'})).statusCode,400);
   assert.equal((await phone('add')).statusCode,200);
   assert.equal((await phone('preset',{name:'Test',control:'unknown'})).statusCode,400);
@@ -231,7 +249,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.ok(!fs.readFileSync(config,'utf8').includes(pin));
   await post('agent/settings-lock');
   assert.equal((await post('list')).locked,true);
-  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup'])
+  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera'])
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);

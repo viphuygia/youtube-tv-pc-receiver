@@ -75,6 +75,7 @@ app.use(express.json({limit:'32kb'}));
 app.use(express.urlencoded({ extended: true }));
 const paired = installPcActions(app, {
   tlsReady:()=>secureRemote,
+  cameraChanged:()=>broadcastControl({action:'cameraChanged'}),
   requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
   preferences: remotePreferences,
   update: remoteUpdate,

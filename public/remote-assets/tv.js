@@ -66,6 +66,7 @@ function connectWs() {
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+      window.dispatchEvent(new Event('tvpc-camera'));
       document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
       document.getElementById('conn-text').textContent = 'Đã kết nối máy tính';
       document.getElementById('conn-text').className = 'text-emerald-400 font-medium';
@@ -90,6 +91,7 @@ function connectWs() {
         }
         if (data.type === 'control') {
           if (data.action === 'preferencesChanged') window.dispatchEvent(new Event('tvpc-preferences'));
+          if (data.action === 'cameraChanged') window.dispatchEvent(new Event('tvpc-camera'));
           if (data.action === 'standby') updateStandbyUi(true);
           if (data.action === 'wake') updateStandbyUi(false);
         }

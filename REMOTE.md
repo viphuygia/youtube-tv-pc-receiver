@@ -1,5 +1,9 @@
 # TV PC trên iPhone
 
+## TV PC 1.7.1
+
+Các thiết bị ghép đôi dùng chung [cấu hình theo dõi camera và ước tính dung lượng](CAMERA.md) trên PC. Mở quyền cài đặt trước khi lưu. Nếu hai thiết bị cùng sửa một mục, ứng dụng giữ bản nháp và báo xung đột.
+
 ## TV PC 1.7.0
 
 - **PIN bảo vệ** khóa PWA, lệnh TV, tác vụ PC, nhật ký và cài đặt. Dùng PIN riêng 8–12 số để mở 15 phút. Nhấn **Khóa** để khóa ngay. PIN bảo trì cũ không tự chuyển thành PIN bảo vệ.

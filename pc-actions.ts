@@ -16,12 +16,17 @@ function derivePin(pin: string, salt: string, modern=true) {
     scrypt(pin,salt,32,modern ? {N:32768,r:8,p:3,maxmem:64*1024*1024} : {},(err,key)=>err ? reject(err) : resolve(key));
   });
 }
-type Config = { maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean};
+type CameraSettings = {
+  watch?: { revision:number; app:string; screens:number };
+  recording?: { revision:number; drive:string; streams:number; bitrate:number };
+};
+type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean};
   pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
   tlsReady?:()=>boolean;
+  cameraChanged?:()=>void;
   requireTLS?:boolean;
   pick: () => Promise<{ path: string; error?: string }>;
   settings: () => Promise<{ onWake: string; onZeroVolume: string }>;
@@ -192,8 +197,32 @@ export function installPcActions(app: Express, options: Options) {
           options.onChange?.();
           return res.json({ok:true,locked:!!saved.maintenancePin?.protect});
         }
-        if (['save-preferences','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
+        if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if (command==='camera') return res.json({camera:data.camera||{},canEdit:canEdit(owner)});
+        if (command==='save-camera') {
+          const {section,revision,app,screens,drive,streams,bitrate}=req.body;
+          if (section!=='watch' && section!=='recording') return fail(400,'Mục camera không hợp lệ.');
+          const camera={...data.camera};
+          const current=section==='watch'?camera.watch:camera.recording;
+          if (revision!==(current?.revision??0))
+            return fail(409,'Đã có thay đổi trên PC. Tải lại trước khi lưu.');
+          if (section==='watch') {
+            if (typeof app!=='string' || app.length>128 || /[\\/:\x00-\x1f]/.test(app) ||
+                !Number.isInteger(screens) || screens<0 || screens>4)
+              return fail(400,'Kiểm tra tên ứng dụng và số màn hình.');
+            camera.watch={revision:revision+1,app:app.trim(),screens};
+          } else {
+            if (typeof drive!=='string' || !/^[A-Z]:$/.test(drive) ||
+                !Number.isInteger(streams) || streams<1 || streams>256 ||
+                !Number.isFinite(bitrate) || bitrate<0.1 || bitrate>500 || !Number.isInteger(bitrate*10))
+              return fail(400,'Kiểm tra ổ đĩa, số camera và bitrate.');
+            camera.recording={revision:revision+1,drive,streams,bitrate};
+          }
+          persist({...data,camera});
+          options.cameraChanged?.();
+          return res.json({camera,canEdit:true});
+        }
         if (command==='forget-others') {
           data.devices=data.devices.filter(d=>d.key===owner);
           code=''; endPin('revoked');

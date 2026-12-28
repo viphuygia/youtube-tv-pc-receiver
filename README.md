@@ -1,8 +1,8 @@
 # 📺 YouTube TV Receiver for Windows (PC Leanback Cast)
 
-**[TV PC Agent v1.7.0](https://github.com/viphuygia/youtube-tv-pc-receiver/releases/tag/v1.7.0)** · [iPhone Remote](REMOTE.md) · [Camera, WinGet, Windows Update](CAMERA.md) · [Release notes](RELEASE_NOTES_v1.7.0.md)
+**[TV PC Agent v1.7.1](https://github.com/viphuygia/youtube-tv-pc-receiver/releases/tag/v1.7.1)** · [iPhone Remote](REMOTE.md) · [Camera, WinGet, Windows Update](CAMERA.md) · [Release notes](RELEASE_NOTES_v1.7.1.md)
 
-[![Version](https://img.shields.io/badge/Version-v1.7.0-red.svg)](https://github.com/viphuygia/youtube-tv-pc-receiver/releases)
+[![Version](https://img.shields.io/badge/Version-v1.7.1-red.svg)](https://github.com/viphuygia/youtube-tv-pc-receiver/releases)
 [![Node.js Version](https://img.shields.io/badge/Node.js-v18%2B-green.svg)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-blue.svg)](https://www.microsoft.com/windows)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -61,7 +61,7 @@ Transform any Windows PC or laptop into a dedicated **YouTube Smart TV Cast Rece
 
 #### Method 1: Using the 1-Click Installer (Recommended)
 
-1. **Download:** Grab the latest **`YouTube-TV-Receiver-Setup-v1.7.0.exe`** from the [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases) page.
+1. **Download:** Grab the latest **`YouTube-TV-Receiver-Setup-v1.7.1.exe`** from the [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases) page.
 2. **Launch Installer:**
    - If Windows SmartScreen displays *"Windows protected your PC"* / *"Windows đã bảo vệ PC của bạn"*:
      > [!NOTE]
@@ -147,7 +147,7 @@ Biến bất kỳ máy tính Windows nào thành một chiếc **Smart TV thu s�
 
 #### Cách 1: Sử Dụng Bộ Cài Đặt 1-Click (Khuyên dùng)
 
-1. **Tải file cài đặt:** Truy cập mục [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases) và tải file **`YouTube-TV-Receiver-Setup-v1.7.0.exe`**.
+1. **Tải file cài đặt:** Truy cập mục [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases) và tải file **`YouTube-TV-Receiver-Setup-v1.7.1.exe`**.
 2. **Khởi chạy cài đặt:**
    - Nếu màn hình Windows SmartScreen hiện thông báo *"Windows protected your PC"* (Windows đã bảo vệ PC của bạn):
      > [!NOTE]
@@ -327,7 +327,7 @@ Biến bất kỳ máy tính Windows nào thành một chiếc **Smart TV thu s�
 #### Cách 1: Tải bộ cài đặt 1-Click (Khuyên dùng cho người dùng cuối)
 > [!TIP]
 > **Không cần cài đặt Node.js hay mở dòng lệnh!** Bộ cài đặt đã nhúng sẵn Node.js portable và launcher native siêu nhẹ.
-1. Tải file **`YouTube-TV-Receiver-Setup-v1.7.0.exe`** từ mục [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases).
+1. Tải file **`YouTube-TV-Receiver-Setup-v1.7.1.exe`** từ mục [Releases](https://github.com/viphuygia/youtube-tv-pc-receiver/releases).
 2. Chạy file cài đặt, bấm **Next ➔ Install**.
 3. Bạn có thể tick chọn **Tạo biểu tượng ngoài Desktop** và **Khởi động cùng Windows khi bật máy**.
 4. Nhấp đúp vào icon **YouTube TV Receiver** ngoài Desktop để mở TV xem ngay!
@@ -341,7 +341,7 @@ Biến bất kỳ máy tính Windows nào thành một chiếc **Smart TV thu s�
 2. **Khởi chạy ứng dụng:** Nhấp đúp chuột vào file **`YouTubeTV.exe`** hoặc **`start.bat`** (yêu cầu máy có sẵn Node.js v18+).
 
 #### 📦 Tự đóng gói file cài đặt Setup.exe:
-Chỉ cần nhấp đúp file **`build-installer.bat`**, hệ thống sẽ tự build frontend, bundle server và tạo ra file cài đặt `dist-installer\YouTube-TV-Receiver-Setup-v1.7.0.exe` thông qua Inno Setup.
+Chỉ cần nhấp đúp file **`build-installer.bat`**, hệ thống sẽ tự build frontend, bundle server và tạo ra file cài đặt `dist-installer\YouTube-TV-Receiver-Setup-v1.7.1.exe` thông qua Inno Setup.
 
 ---
 

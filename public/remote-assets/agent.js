@@ -14,6 +14,7 @@ window.agentView = (() => {
   const bindings=['onWake','onZeroVolume'];
   function editState(allowed) {
     editable=allowed;
+    cameraButtons();
     $('settingsAccess').hidden=local;
     $('settingsUnlock').hidden=allowed;
     $('lockSettings').hidden=$('forgetOthers').hidden=!allowed;
@@ -142,7 +143,112 @@ window.agentView = (() => {
     } catch(e) { $('tvNote').textContent=error(e); }
     finally { button.disabled=!editable; }
   };
-  let watched='', expected=0, screenCount=null, windows=[], lastInventory=0;
+  let watched='', expected=0, screenCount=null, windows=[], lastInventory=0, chosenDrive='';
+  const panels=['watch','recording'];
+  const revisions={watch:0,recording:0}, drafts=new Set(), writing=new Set();
+  let cameraRequest=0, cameraReady=false;
+  function cameraButtons() {
+    for (const section of panels) {
+      const save=$(section+'Save');
+      save.disabled=!cameraReady || writing.has(section);
+      save.textContent=!editable?'Mở quyền cài đặt':
+        section==='watch'?'Lưu theo dõi trên PC':'Lưu thông số trên PC';
+      $(section+'Reload').disabled=writing.has(section);
+    }
+  }
+  function renderApps() {
+    const options=new Set(windows.map(w=>w.name));
+    if (watched) options.add(watched);
+    $('watchApp').replaceChildren(new Option('Không theo dõi',''),...[...options].sort().map(n=>new Option(n,n)));
+    $('watchApp').value=watched;
+  }
+  function renderDrives() {
+    const select=$('recordDrive');
+    select.replaceChildren(...drives.map(d=>new Option(d.drive,d.drive)));
+    if (chosenDrive) {
+      if (!drives.some(d=>d.drive===chosenDrive)) {
+        const missing=new Option(chosenDrive+' · Chưa kết nối',chosenDrive);
+        missing.disabled=true;
+        select.add(missing);
+      }
+      select.value=chosenDrive;
+    }
+    retention();
+  }
+  function markDraft(section) {
+    drafts.add(section);
+    $(section+'Note').textContent='Đang xem thử trên thiết bị này. Chưa lưu trên PC.';
+  }
+  async function loadCamera(reset='') {
+    if (!live) return;
+    const id=++cameraRequest;
+    try {
+      const {camera,canEdit}=await call('camera');
+      if(id!==cameraRequest) return;
+      editable=canEdit;
+      cameraReady=true;
+      for (const section of panels) {
+        const item=camera[section];
+        const note=$(section+'Note');
+        if (writing.has(section)) continue;
+        if (drafts.has(section) && reset!==section) {
+          if ((item?.revision||0)!==revisions[section]) note.textContent='PC đã có thay đổi. Tải lại để xem bản mới.';
+          continue;
+        }
+        drafts.delete(section);
+        revisions[section]=item?.revision||0;
+        if (section==='watch') {
+          if (item) { watched=item.app; expected=item.screens; }
+          else if (reset===section) { watched=''; expected=0; }
+          $('watchScreens').value=String(expected);
+          renderApps();
+          watchStatus();
+        } else if (item || reset===section) {
+          chosenDrive=item?.drive||'';
+          $('streams').value=item?.streams??2;
+          $('bitrate').value=item?.bitrate??4;
+          renderDrives();
+        }
+        note.textContent=item?'Đã đồng bộ từ PC.':'Chưa lưu cấu hình trên PC.';
+      }
+      cameraButtons();
+    } catch(e) {
+      if(id===cameraRequest) for(const section of panels) $(section+'Note').textContent=error(e);
+    }
+  }
+  for (const section of panels) {
+    $(section+'Reload').onclick=()=>{
+      if(!drafts.has(section)||confirm('Bỏ thay đổi chưa lưu và tải lại từ PC?')) loadCamera(section);
+    };
+    $(section+'Save').onclick=async()=>{
+      if(!editable) return show('preferences');
+      const note=$(section+'Note');
+      if (section==='recording' && (!drives.some(d=>d.drive===$('recordDrive').value) ||
+          !$('streams').checkValidity() || !$('bitrate').checkValidity())) {
+        note.textContent='Kiểm tra ổ đang kết nối, số camera và bitrate.';
+        return;
+      }
+      const values=section==='watch'?{app:watched,screens:expected}:
+        {drive:$('recordDrive').value,streams:Number($('streams').value),bitrate:Number($('bitrate').value)};
+      const fields=section==='watch'?['watchApp','watchScreens']:['recordDrive','streams','bitrate'];
+      writing.add(section);
+      for(const field of fields) $(field).disabled=true;
+      cameraButtons();
+      try {
+        const result=await call('save-camera',{section,revision:revisions[section],...values});
+        revisions[section]=result.camera[section].revision;
+        if (section==='recording') chosenDrive=values.drive;
+        drafts.delete(section);
+        note.textContent='Đã lưu trên PC.';
+      } catch(e) { note.textContent=error(e); }
+      finally {
+        writing.delete(section);
+        for(const field of fields) $(field).disabled=false;
+        cameraButtons();
+      }
+    };
+  }
+  window.addEventListener('tvpc-camera',()=>loadCamera());
   try {
     watched=localStorage.getItem('camera.app')||'';
     expected=Number(localStorage.getItem('camera.screens'))||0;
@@ -158,7 +264,7 @@ window.agentView = (() => {
   }
   $('watchApp').onchange=$('watchScreens').onchange=()=>{
     watched=$('watchApp').value;expected=Number($('watchScreens').value);
-    try {localStorage.setItem('camera.app',watched);localStorage.setItem('camera.screens',String(expected));} catch {}
+    markDraft('watch');
     watchStatus();
   };
   function tag(type,text,cls) {
@@ -197,12 +303,7 @@ window.agentView = (() => {
       const ram=(1-d.free/d.total)*100;
       const gpu=d.gpu[0];
       windows=d.windows||[];
-      if (document.activeElement!==$('watchApp')) {
-        const options=new Set(windows.map(w=>w.name));
-        if(watched) options.add(watched);
-        $('watchApp').replaceChildren(new Option('Không theo dõi',''),...[...options].sort().map(n=>new Option(n,n)));
-        $('watchApp').value=watched;
-      }
+      if (document.activeElement!==$('watchApp')) renderApps();
       watchStatus();
       if ((expected || page==='stats'||page==='storage') && Date.now()-lastInventory>60000)
         inventory().catch(()=>{screenCount=null;watchStatus();});
@@ -234,7 +335,11 @@ window.agentView = (() => {
     $('retention').textContent=gb(daily)+'/ngày · Lưu thêm khoảng '+fmt(days,' ngày',2)+
       ' nếu giữ trống 10% dung lượng ổ. Chưa tính âm thanh và dữ liệu khác.';
   }
-  for (const field of ['recordDrive','streams','bitrate']) $(field).oninput=retention;
+  for (const field of ['recordDrive','streams','bitrate']) $(field).oninput=()=>{
+    chosenDrive=$('recordDrive').value;
+    markDraft('recording');
+    retention();
+  };
   async function inventory() {
     const d=await call('inventory');
     lastInventory=d.at;screenCount=d.screens.length;watchStatus();
@@ -259,10 +364,7 @@ window.agentView = (() => {
     });
     $('volumes').replaceChildren(...d.physical.map(p=>line(p.name,gb(p.size)+' · '+p.health+' · '+(p.temp?temp(p.temp):'Chưa có nhiệt độ'))),...volumes);
     drives=d.volumes.filter(v=>v.physical && v.size && v.free!=null);
-    const current=$('recordDrive').value;
-    $('recordDrive').replaceChildren(...drives.map(d=>new Option(d.drive,d.drive)));
-    if(drives.some(d=>d.drive===current)) $('recordDrive').value=current;
-    retention();
+    renderDrives();
   }
   let updateTarget='';
   $('checkTV').onclick=async()=>{
@@ -464,6 +566,8 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    cameraRequest++;
+    cameraReady=false;
     clearTimeout(editTimer);
     generation++;
     live=false;
@@ -476,6 +580,7 @@ window.agentView = (() => {
     if($('pc').hidden) return;
     api=client;local=admin;
     if(!live) {live=true;interval=setInterval(sample,15000);}
+    loadCamera();
     sample();
     show(page);
   }};

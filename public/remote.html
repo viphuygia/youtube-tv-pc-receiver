@@ -115,7 +115,7 @@
               <button id="forgetOthers" hidden>Ngắt các điện thoại khác</button>
             </div>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.7.0</h3>
+            <h3>Cập nhật TV PC · v1.7.1</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -169,6 +169,8 @@
               <option value="3">3</option><option value="4">4</option>
             </select></label>
             <small>Kiểm tra khi mở tab Máy tính. Trạng thái cửa sổ không xác nhận luồng video. Không chụp hình, di chuyển hay khởi động lại ứng dụng.</small>
+            <div class="line"><button id="watchSave" disabled>Lưu theo dõi trên PC</button><button id="watchReload">Tải lại</button></div>
+            <small role="status" id="watchNote"></small>
           </details>
           <div id="throughput"></div>
           <h3>Phần cứng</h3><div id="hardware"></div>
@@ -184,6 +186,8 @@
             <label>Mbps mỗi camera<input id="bitrate" type="number" min="0.1" max="500" step="0.1" value="4"></label>
           </div>
           <p id="retention"></p>
+          <div class="line"><button id="recordingSave" disabled>Lưu thông số trên PC</button><button id="recordingReload">Tải lại</button></div>
+          <small role="status" id="recordingNote"></small>
           <h3>Ứng dụng chiếm nhiều dung lượng</h3>
           <small>Ước tính từ danh sách gỡ ứng dụng của Windows. Chỉ gồm các mục có báo kích thước.</small>
           <div id="appSizes"></div>
@@ -552,7 +556,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.7.0 · Điều khiển qua Wi-Fi
+    TV PC v1.7.1 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

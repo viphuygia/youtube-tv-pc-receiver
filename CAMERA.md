@@ -7,6 +7,12 @@
 3. Mở **Máy tính → Tài nguyên → Theo dõi máy xem camera**. Chọn ứng dụng camera và số màn hình mong đợi. Chọn 2 nếu đây là máy hai màn hình. Nếu bạn dùng trình duyệt, trạng thái chỉ phản ánh tiến trình trình duyệt. Không kiểm tra được hình bị đứng, camera mất tín hiệu hay tab cụ thể.
 4. Chỉ bấm **Bật TV** khi bạn muốn mở cửa sổ YouTube. Máy chủ vẫn nhận Cast qua DIAL. Chỉ dùng trong mạng riêng tin cậy. HTTP mặc định chưa mã hóa. Xem REMOTE.md về TLS.
 
+## Lưu cấu hình chung trên PC từ 1.7.1
+
+Trong **Máy tính → Tài nguyên**, lưu lựa chọn ứng dụng và số màn hình một lần nếu trước đây chỉ đặt trên iPhone. Trong **Ổ đĩa**, lưu ổ dùng để tính, số luồng và tốc độ mỗi luồng. Các thông số này chỉ phục vụ theo dõi và ước tính dung lượng, không thay đổi đầu ghi.
+
+Để lưu từ iPhone, mở quyền cài đặt bằng PIN hoặc mã cài đặt từ TV. Nếu thiết bị khác vừa lưu cùng mục, bản nháp được giữ lại. Chọn tải lại để bỏ bản nháp và nhận giá trị mới trên PC.
+
 ## Dữ liệu
 
 - Khi tab Máy tính hiển thị, các máy khách dùng chung một lần đo CPU, GPU, RAM, mạng, I/O và các tiến trình theo nhóm mỗi khoảng 15 giây. Bộ đếm mạng có thể tính cả card ảo. RAM của từng tiến trình là working set và có thể chứa vùng dùng chung.
