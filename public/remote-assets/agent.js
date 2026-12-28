@@ -539,7 +539,51 @@ window.agentView = (() => {
   $('upgrades').onclick=()=>list('upgrades');
   $('patches').onclick=()=>list('patches');
   $('lookup').onsubmit=e=>{e.preventDefault();list('search');};
+  let windowRevision=0;
+  function clearWindows(){
+    windowRevision++;
+    $('windowRows').replaceChildren();
+    $('windowNote').textContent='';
+    $('refreshWindows').disabled=false;
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearWindows();});
+  async function loadWindows(message=''){
+    clearWindows();
+    if(!live||page!=='openWindows'||document.hidden)return;
+    const rev=windowRevision;
+    $('refreshWindows').disabled=true;
+    $('windowNote').textContent='Đang đọc danh sách…';
+    try{
+      const {list}=await call('windows');
+      if(rev!==windowRevision)return;
+      $('windowNote').textContent=message||list.length+' cửa sổ có thể đóng';
+      for(const item of list){
+        const row=document.createElement('div'),info=document.createElement('div');
+        const title=document.createElement('b'),app=document.createElement('small'),button=document.createElement('button');
+        row.className='line';
+        title.textContent=item.title;
+        app.textContent=item.app+(item.minimized?' · Đang thu nhỏ':'');
+        button.textContent='Đóng';
+        button.onclick=async()=>{
+          if(!confirm('Đóng cửa sổ '+item.app+' trên PC?\n\n'+item.title+'\n\nCác tab trong cửa sổ này cũng có thể đóng.'))return;
+          for(const b of $('windowRows').querySelectorAll('button'))b.disabled=true;
+          $('refreshWindows').disabled=true;
+          try{
+            await call('close-window',{id:item.id});
+            if(rev!==windowRevision)return;
+            $('windowNote').textContent='Đã gửi yêu cầu đóng.';
+            await new Promise(resolve=>setTimeout(resolve,600));
+            if(rev===windowRevision)await loadWindows('Đã gửi yêu cầu. Nếu cửa sổ còn mở, kiểm tra hộp thoại trên PC.');
+          }catch(e){if(rev===windowRevision){clearWindows();$('windowNote').textContent=error(e);}}
+        };
+        info.append(title,app);row.append(info,button);$('windowRows').append(row);
+      }
+    }catch(e){if(rev===windowRevision)$('windowNote').textContent=error(e);}
+    finally{if(rev===windowRevision)$('refreshWindows').disabled=false;}
+  }
+  $('refreshWindows').onclick=()=>loadWindows();
   async function show(next) {
+    clearWindows();
     window.screenView.stop();
     page=next;
     for(const b of tabs) {
@@ -561,6 +605,7 @@ window.agentView = (() => {
         fillSettings(state);
       }
       if (page==='snapshots') window.screenView.start(call);
+      if (page==='openWindows') await loadWindows();
       if (page==='stats'||page==='storage') await inventory();
       if (page==='programs') await Promise.all([jobs(),list(selected)]);
       if (page==='logs') {
@@ -573,6 +618,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    clearWindows();
     window.screenView.stop();
     window.panel.stop();
     cameraRequest++;

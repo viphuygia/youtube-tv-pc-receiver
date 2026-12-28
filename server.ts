@@ -652,7 +652,7 @@ async function handleTvOverlayMessage(msg: any) {
   if (!msg || typeof msg !== 'object') return;
 
   if (msg.type === 'volume_change') {
-    if (typeof msg.volume === 'number') {
+    if (typeof msg.volume === 'number' && !(msg.muted && msg.volume===0)) {
       currentVolumeLevel = Math.max(0, Math.min(100, Math.round(msg.volume)));
     }
     if (typeof msg.muted === 'boolean') {
@@ -672,6 +672,7 @@ async function handleTvOverlayMessage(msg: any) {
   }
 
   if (msg.type === 'volume_zero') {
+    if (isVolumeMuted || currentVolumeLevel!==0) return;
     currentVolumeLevel = 0;
     isVolumeMuted = false;
     await handleVolumeAutomation(0, false, 'YouTube TV Volume 0');
@@ -1411,15 +1412,15 @@ class WebCastPlayer extends Player {
 
   protected async doSetVolume(volume: { level: number; muted: boolean }): Promise<boolean> {
     console.log(`[YouTube Cast from iPhone] Set volume: ${volume.level}%, muted: ${volume.muted}`);
-    currentVolumeLevel = Math.max(0, Math.min(100, Math.round(volume.level)));
+    if(!volume.muted || volume.level>0) currentVolumeLevel = Math.max(0, Math.min(100, Math.round(volume.level)));
     isVolumeMuted = Boolean(volume.muted);
 
     await handleVolumeAutomation(currentVolumeLevel, isVolumeMuted, 'iPhone YouTube Cast');
 
     if (volume.muted) {
-      broadcastControl({ action: 'mute' });
+      broadcastControl({ action: 'mute', volume:currentVolumeLevel, isMuted:true });
     } else {
-      broadcastControl({ action: 'setVolume', value: currentVolumeLevel });
+      broadcastControl({ action: 'setVolume', value: currentVolumeLevel,volume:currentVolumeLevel,isMuted:false });
     }
     return true;
   }
@@ -2019,7 +2020,7 @@ ytReceiver.on('senderDisconnect', (sender: any, implicit?: boolean) => {
 function remoteControl(input:any) {
   if (input?.type!=='control') return;
   const {action,value,enabled,lang}=input;
-  if (['play','pause','mute','unMute','toggleFullscreen','resync'].includes(action))
+  if (['play','pause','mute','unMute','toggleFullscreen','resync','dismissPanels','tvHome'].includes(action))
     return {type:'control',action};
   if ((action==='setVolume' && Number.isInteger(value) && value>=0 && value<=100) ||
       (action==='seekRelative' && [-30,-10,10,30].includes(value)) ||
@@ -2218,6 +2219,16 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
       if (data.type === 'control') {
         const relativeSeek = data.action==='seekRelative' && typeof data.value==='number' ? data.value : null;
         const hasCdpOverlay = !LEGACY_LOUNGE_ENABLED && Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN);
+        if (data.action==='dismissPanels' || data.action==='tvHome') {
+          if (!hasCdpOverlay) {
+            ws.send(JSON.stringify({type:'navigationError',error:'Hãy bật YouTube TV trên PC trước.'}));
+            return;
+          }
+          paired.dismissPin();
+          if(data.action==='tvHome' && isStandby) await exitStandbyMode('Remote Home');
+          sendToTvOverlay({type:'control',action:data.action});
+          return;
+        }
         if (data.action === 'setVolume' && typeof data.value === 'number') {
           currentVolumeLevel = Math.max(0, Math.min(100, Math.round(data.value)));
           isVolumeMuted = false;

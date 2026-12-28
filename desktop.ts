@@ -1,9 +1,18 @@
-import { spawn } from 'node:child_process';
+import { spawn,execFile } from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 
 export type DesktopAction='restart'|'files'|'processes';
+type WindowRow={key:string;app:string;title:string;minimized:boolean};
+export async function desktopWindows(key?:string):Promise<{rows:WindowRow[];sent:boolean}>{
+  if(key!==undefined && !/^[A-F0-9]{64}$/.test(key))throw Error();
+  const helper=fileURLToPath(new URL('./bin/TvWindowManager.exe',import.meta.url));
+  const {stdout}=await promisify(execFile)(helper,key?['close-window',key]:['windows'],{windowsHide:true,timeout:8000});
+  return JSON.parse(stdout);
+}
 const labels={restart:'Khởi động lại PC',files:'Mở File Explorer',processes:'Mở Task Manager'};
 export function launchDesktop(action:DesktopAction) {
   return new Promise<void>((resolve,reject)=>{

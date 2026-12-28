@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
-import { desktop, type DesktopAction } from './desktop.ts';
+import { desktop, desktopWindows, type DesktopAction } from './desktop.ts';
 import { installScreenShare } from './screen-share.ts';
 import { passkeys, type Passkey } from './passkey.ts';
 import { maintenance } from './maintenance.ts';
@@ -29,6 +29,7 @@ type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
+  windows?:typeof desktopWindows;
   tlsReady?:()=>boolean;
   cameraChanged?:()=>void;
   requireTLS?:boolean;
@@ -86,6 +87,9 @@ export async function startTask(file: string, activity: Activity) {
 export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
   const panel=desktop(options.desktopAction);
+  const windows=options.windows||desktopWindows;
+  const choices=new Map<string,{until:number;items:Map<string,string>}>();
+  let listing=false;
   const keys=passkeys();
   const deviceId=(key:string)=>hash('device:'+key).slice(0,16);
   let deriving=false;
@@ -122,6 +126,7 @@ export function installPcActions(app: Express, options: Options) {
   function save(config: Config, keepOwner?:string) {
     persist(config);
     manager.clear();
+    choices.clear();
     sessions.clear();
     panel.cancel();
     keys.reset();
@@ -224,6 +229,7 @@ export function installPcActions(app: Express, options: Options) {
           panel.cancel(owner);
           settingsSessions.delete(owner);
           manager.lock(owner);
+          choices.delete(owner);
           options.onChange?.();
           return res.json({ok:true,locked:!!saved.maintenancePin?.protect});
         }
@@ -239,6 +245,34 @@ export function installPcActions(app: Express, options: Options) {
           if(!writable()||!saved.maintenancePin?.protect)return expired();
           if(!frame)return fail(409,'Nguồn bận hoặc đã dừng. Hãy tải lại danh sách.');
           return res.json({image:'data:image/jpeg;base64,'+frame.toString('base64'),at:Date.now()});
+        }
+        if(command==='windows'||command==='close-window'){
+          if(!writable()||(!local && !protectedSession(req)))return fail(403,'Cần HTTPS và quyền cài đặt để quản lý cửa sổ.');
+          if(listing)return fail(409,'Đang đọc cửa sổ PC. Hãy thử lại.');
+          listing=true;
+          try{
+            if(command==='windows'){
+              const {rows}=await windows();
+              if(!writable())return expired();
+              const items=new Map<string,string>();
+              const list=rows.slice(0,150).map(({key,app,title,minimized})=>{
+                const id=randomUUID();
+                items.set(id,key);
+                return {id,app,title,minimized};
+              });
+              choices.set(owner,{until:Date.now()+60000,items});
+              return res.json({list});
+            }
+            const set=choices.get(owner);
+            const key=set?.items.get(req.body.id);
+            if(!set||!key||set.until<=Date.now()||Object.keys(req.body).length!==1)
+              return fail(409,'Hãy tải lại danh sách rồi chọn cửa sổ.');
+            set.items.delete(req.body.id);
+            const {sent}=await windows(key);
+            if(!sent)return fail(409,'Cửa sổ đã thay đổi hoặc Windows từ chối. Hãy tải lại.');
+            return res.json({sent:true});
+          }catch{return fail(503,'Không đọc được cửa sổ. Hãy cập nhật TV PC trên Windows.');}
+          finally{listing=false;}
         }
         if(command==='desktop-status') return res.json({...panel.status(),secure:local||protectedSession(req),canEdit:canEdit(owner)});
         if(command==='desktop'){
@@ -557,6 +591,7 @@ export function installPcActions(app: Express, options: Options) {
     return code;
   }
   return Object.assign(paired,{ issuePin,
+    dismissPin:()=>{code='';endPin('revoked');},
     lastPair:()=>Math.max(0,...saved.devices.map(d=>d.expires-30*86400000)),
     protected:()=>!!saved.maintenancePin?.protect,
     allowed:(req:IncomingMessage)=>paired(req) && (!saved.maintenancePin?.protect || (protectedSession(req)&&canEdit(fingerprint(req)))),

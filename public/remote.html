@@ -79,6 +79,10 @@
     <button id="tvTab" aria-pressed="true">YouTube TV</button>
     <button id="pcTab" aria-pressed="false">Máy tính</button>
   </nav>
+  <div id="tvNavigation">
+    <button data-remote="dismissPanels">✕ Đóng PIN / Cài đặt</button>
+    <button data-remote="tvHome">⌂ Trang chủ TV</button>
+  </div>
   <section id="pc" hidden>
     <div class="line"><h2>Máy tính</h2><button id="reload">Tải lại</button></div>
     <form id="pair" hidden>
@@ -103,12 +107,19 @@
         <nav id="sections" aria-label="Thông tin máy tính">
           <button data-page="actions" aria-pressed="true">Tác vụ</button>
           <button data-page="snapshots">Màn hình</button>
+          <button data-page="openWindows">Cửa sổ</button>
           <button data-page="stats">Tài nguyên</button>
           <button data-page="storage">Ổ đĩa</button>
           <button data-page="programs">Phần mềm</button>
           <button data-page="logs">Nhật ký</button>
             <button data-page="preferences">Cài đặt</button>
         </nav>
+          <section id="openWindows" hidden>
+            <div class="line"><h3>Cửa sổ Windows</h3><button id="refreshWindows">Tải lại</button></div>
+            <small>Đóng từng cửa sổ trên PC. Trình duyệt có thể đóng nhiều tab cùng lúc. Nếu có tài liệu chưa lưu, hãy kiểm tra thông báo trên PC.</small>
+            <p id="windowNote" role="status"></p>
+            <div id="windowRows"></div>
+          </section>
           <section id="snapshots" hidden>
             <div class="line"><h3>Màn hình PC</h3><button id="scanSources">Tải lại</button></div>
             <a href="/share" id="shareLink" target="_blank" rel="noopener" hidden>Chọn nguồn trên PC ↗</a>
@@ -150,7 +161,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.9.0</h3>
+            <h3>Cập nhật TV PC · v1.10.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -609,7 +620,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.9.0 · Điều khiển qua Wi-Fi
+    TV PC v1.10.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

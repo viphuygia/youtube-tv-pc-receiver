@@ -278,9 +278,67 @@ public class TvWindowManager {
     } catch {}
   }
 
+  [DllImport("user32.dll")]
+  static extern bool PostMessage(IntPtr h, uint message, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")]
+  static extern IntPtr GetWindow(IntPtr h, uint relation);
+  [DllImport("user32.dll")]
+  static extern bool IsWindowEnabled(IntPtr h);
+
+  // Only normal top-level windows. Re-enumerate before posting WM_CLOSE so
+  // changed windows, recycled PIDs and receiver windows are skipped.
+  static void DesktopWindows(List<IntPtr> receivers, string expected) {
+    var rows = new List<object>();
+    bool sent = false;
+    int session = Process.GetCurrentProcess().SessionId;
+    EnumWindows((h, unused) => {
+      try {
+        if (!IsWindowVisible(h) || !IsWindowEnabled(h) || receivers.Contains(h) ||
+            GetWindow(h, 4) != IntPtr.Zero) return true;
+        var caption = new StringBuilder(1024);
+        var cls = new StringBuilder(256);
+        if (GetWindowText(h,caption,caption.Capacity)==0 || GetClassName(h,cls,cls.Capacity)==0) return true;
+        string title=caption.ToString(), kind=cls.ToString();
+        if (String.IsNullOrWhiteSpace(title) || title.IndexOf("TV PC",StringComparison.OrdinalIgnoreCase)>=0 ||
+            title.IndexOf("YouTube TV",StringComparison.OrdinalIgnoreCase)>=0 ||
+            kind=="#32770" || kind=="ConsoleWindowClass" || kind=="Progman" || kind=="WorkerW") return true;
+        uint pid;
+        GetWindowThreadProcessId(h,out pid);
+        using (var p=Process.GetProcessById((int)pid)) {
+          if (p.SessionId!=session || p.HasExited) return true;
+          string app=p.ProcessName;
+          switch (app.ToLowerInvariant()) {
+            case "explorer": if (kind!="CabinetWClass") return true; break;
+            case "taskmgr": case "securityhealthsystray": case "sechealthui": case "winlogon":
+            case "shellexperiencehost": case "startmenuexperiencehost": case "searchhost":
+            case "systemsettings": case "windowsterminal": case "youtubetv": return true;
+          }
+          string identity=h.ToInt64()+"|"+pid+"|"+p.StartTime.ToUniversalTime().Ticks+"|"+kind+"|"+title;
+          string key;
+          using(var digest=System.Security.Cryptography.SHA256.Create())
+            key=BitConverter.ToString(digest.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
+          if(expected==null) rows.Add(new { key, app, title, minimized=IsIconic(h) });
+          else if(key==expected) {
+            uint now;
+            GetWindowThreadProcessId(h,out now);
+            sent=now==pid && !p.HasExited && PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+            return false;
+          }
+        }
+      } catch {}
+      return true;
+    }, IntPtr.Zero);
+    Console.OutputEncoding=new UTF8Encoding(false);
+    Console.WriteLine(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new { rows, sent }));
+  }
+
   public static void Main(string[] args) {
     string cmd = args.Length > 0 ? args[0].ToLower() : "status";
     var hwnds = FindTargetWindows();
+    if (cmd=="windows" || (cmd=="close-window" && args.Length==2)) {
+      DesktopWindows(hwnds,cmd=="windows"?null:args[1]);
+      return;
+    }
 
     if (cmd == "minimize" || cmd == "hide") {
       foreach (var hwndItem in hwnds) {

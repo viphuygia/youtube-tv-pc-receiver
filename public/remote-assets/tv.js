@@ -84,6 +84,7 @@ function connectWs() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if(data.type==='navigationError'){(byId('pc').hidden?errorBox:byId('notice')).textContent=data.error;return;}
         if (data.type === 'standby_state') {
           updateStandbyUi(Boolean(data.isStandby));
           if (data.video) updatePlayingInfo(data.video);
@@ -108,15 +109,7 @@ function connectWs() {
         }
         if (typeof data.subtitlesEnabled==='boolean' || data.action==='setSubtitles')
           showSubtitles(data.subtitlesEnabled??data.enabled, data.subtitlesLang||data.lang||'vi');
-        if (typeof data.volume === 'number') {
-          currentVolume = data.volume;
-          document.getElementById('volume-slider').value = currentVolume;
-          document.getElementById('volume-display').textContent = currentVolume + '%';
-        }
-        if (typeof data.isMuted === 'boolean') {
-          isMuted = data.isMuted;
-          updateMuteUi();
-        }
+        syncAudio(data);
         if (data.pairingCode) {
           document.getElementById('tv-code-display').textContent = data.pairingCode;
         }
@@ -152,11 +145,12 @@ function updatePlayIcons() {
 
 function sendControl(action, value) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    byId('actionError').textContent='Remote mất kết nối. Hãy thử lại sau khi kết nối.';
+    (byId('pc').hidden?errorBox:byId('notice')).textContent='Remote mất kết nối. Hãy thử lại sau khi kết nối.';
     syncStatus();
     return;
   }
   byId('actionError').textContent='';
+  if(!byId('pc').hidden)byId('notice').textContent='';
   ws.send(JSON.stringify({ type:'control', action, value, offset:value }));
   if (navigator.vibrate) navigator.vibrate(25);
 }
@@ -183,6 +177,17 @@ function setSubtitles(enabled,lang) {
 }
 
 let currentVolume = 30;
+let lastVolume=30, audioChangedAt=0, volumeTimer;
+function syncAudio(data) {
+  if (performance.now()-audioChangedAt<250 && audioChangedAt) return;
+  if(Number.isFinite(data.volume)){
+    currentVolume=data.isMuted && !data.volume?lastVolume:data.volume;
+    if(currentVolume>0)lastVolume=currentVolume;
+    byId('volume-slider').value=currentVolume;
+    byId('volume-display').textContent=currentVolume+'%';
+  }
+  if(typeof data.isMuted==='boolean'){isMuted=data.isMuted;updateMuteUi();}
+}
 
 function updateMuteUi() {
   const iconOn = document.getElementById('icon-volume-on');
@@ -202,12 +207,22 @@ function updateMuteUi() {
 }
 
 function toggleMute() {
+  clearTimeout(volumeTimer);
+  audioChangedAt=performance.now();
+  if(currentVolume>0)lastVolume=currentVolume;
+  else {
+    currentVolume=lastVolume;
+    byId('volume-slider').value=currentVolume;
+    byId('volume-display').textContent=currentVolume+'%';
+  }
   isMuted = !isMuted;
   updateMuteUi();
   sendControl(isMuted ? 'mute' : 'unMute');
 }
 
 function changeVolume(delta) {
+  clearTimeout(volumeTimer);
+  audioChangedAt=performance.now();
   currentVolume = Math.max(0, Math.min(100, currentVolume + delta));
   document.getElementById('volume-slider').value = currentVolume;
   document.getElementById('volume-display').textContent = currentVolume + '%';
@@ -219,13 +234,15 @@ function changeVolume(delta) {
 }
 
 function onVolumeSliderChange(val) {
+  audioChangedAt=performance.now();
   currentVolume = Number(val);
   document.getElementById('volume-display').textContent = currentVolume + '%';
   if (isMuted) {
     isMuted = false;
     updateMuteUi();
   }
-  sendControl('setVolume', currentVolume);
+  clearTimeout(volumeTimer);
+  volumeTimer=setTimeout(()=>sendControl('setVolume', currentVolume),65);
 }
 
 function togglePlayPause() {
@@ -310,6 +327,7 @@ async function syncStatus() {
       throw Error();
     }
     if(!byId('guard').hidden)return;
+    syncAudio(d);
     window.panel?.notify(d.lastPair);
     byId('lockNow').hidden=!d.protected;
       connectWs();
@@ -382,6 +400,8 @@ bind('changeVolumeMinus10', ()=>{ changeVolume(-10); });
 bind('onVolumeSliderChange', function(){ onVolumeSliderChange(this.value); }, 'input');
 bind('changeVolume10', ()=>{ changeVolume(10); });
 bind('toggleMute', ()=>{ toggleMute(); });
+bind('dismissPanels', ()=>sendControl('dismissPanels'));
+bind('tvHome', ()=>sendControl('tvHome'));
 bind('resync', ()=>{ sendControl('resync'); });
 bind('toggleStandby', ()=>{ toggleStandby(); });
 bind('setQualityhighres4K', ()=>{ setQuality('highres', '4K'); });

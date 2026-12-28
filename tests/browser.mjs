@@ -20,6 +20,7 @@ try{
  app.get('/remote',(_,res)=>res.sendFile(path.resolve('public/remote.html')));
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Test',title:'Demo'}]};},
    status:()=>'PC test',desktopAction:async action=>{runs.push(action);},
    preferences:async()=>({defaultVolume:35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
  app.get('/api/status',(req,res)=>res.json({protected:receiver.protected(),locked:receiver.protected()&&!receiver.allowed(req),isStandby:true}));
@@ -56,6 +57,59 @@ try{
  assert.deepEqual(runs,['files']);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('390px dashboard: confirmed, cancelled, opened simulated Explorer');
+ await click('[data-page=openWindows]');
+ page.once('dialog',dialog=>dialog.accept());
+ await click('#windowRows button');
+ await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Đã gửi'));
+ assert.deepEqual(runs,['files','close-sample']);
+ await click('#tvTab');
+ await page.evaluate(()=>{
+   window.out=[];
+   ws={readyState:1,send:s=>window.out.push(JSON.parse(s).action),close(){}};
+ });
+ await click('[data-remote=dismissPanels]');
+ await click('[data-remote=tvHome]');
+ await click('#btn-mute');
+ await click('#btn-mute');
+ assert.deepEqual(await page.evaluate(()=>window.out),['dismissPanels','tvHome','mute','unMute']);
+ await click('#pcTab');
+ console.log('Window confirmation and TV navigation controls passed');
+ const tv=await browser.newPage();
+ await tv.setRequestInterception(true);
+ tv.on('request',r=>r.respond({status:200,contentType:'text/html',body:'<html><body><div id="movie_player"></div></body></html>'}));
+ await tv.goto('https://www.youtube.com/tv#/watch?v=sample');
+ await tv.evaluate(()=>{
+   window.messages=[];window.__ytTvBridge=s=>messages.push(JSON.parse(s));
+   let volume=47,muted=false;
+   Object.assign(document.getElementById('movie_player'),{
+     getVolume:()=>muted?0:volume,isMuted:()=>muted,setVolume:v=>volume=v,
+     mute:()=>muted=true,unMute:()=>muted=false
+   });
+ });
+ await tv.addScriptTag({path:'public/tv-overlay.js'});
+ await tv.evaluate(()=>{
+   window.send=(action,value)=>__ytTvReceive({type:'control',action,value});
+   __ytTvReceive({type:'stateSync',automationSettings:{defaultVolume:47,collapseOnZeroVolume:true}});
+   const root=document.querySelector('#yt-tv-receiver-overlay-root').shadowRoot;
+   root.querySelector('.pin-shortcut').click();
+   if(!root.querySelector('.modal-backdrop.open'))throw Error('PIN not open');
+   send('dismissPanels');
+   if(root.querySelector('.modal-backdrop.open'))throw Error('PIN still open');
+   [...root.querySelectorAll('.bar-btn')].find(b=>b.textContent.includes('Cài đặt')).click();
+   if(!root.querySelector('.modal-backdrop.open'))throw Error('settings not open');
+   send('dismissPanels');
+   if(root.querySelector('.modal-backdrop.open'))throw Error('settings still open');
+   send('setVolume',57);send('setVolume',0);send('mute');
+ });
+ await new Promise(r=>setTimeout(r,1900));
+ assert.equal(await tv.evaluate(()=>messages.some(m=>m.type==='volume_zero')),false);
+ assert.equal(await tv.evaluate(()=>{send('unMute');return document.querySelector('#movie_player').getVolume();}),57);
+ await tv.evaluate(()=>send('setVolume',0));
+ await tv.waitForFunction(()=>messages.some(m=>m.type==='volume_zero'),{timeout:3500});
+ await tv.evaluate(()=>send('tvHome'));
+ await tv.waitForFunction(()=>!location.hash);
+ await tv.close();
+ console.log('Overlay PIN closed, mute cancelled pending zero, 57% restored, explicit zero triggered, home reached');
  const publisher=await browser.newPage();
  publisher.setDefaultTimeout(9000);
  publisher.on('pageerror',e=>errors.push(e));

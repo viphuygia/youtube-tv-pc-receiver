@@ -125,6 +125,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await post('agent/settings-unlock',{code:otp})).statusCode,401);
   assert.equal((await edit(otp)).statusCode,200);
   assert.equal((await phone('agent/desktop',{action:'prepare'})).statusCode,403);
+  assert.equal((await phone('agent/windows')).statusCode,403);
+  assert.equal((await phone('agent/close-window',{id:'invalid'})).statusCode,403);
   assert.equal((await phone('agent/screens')).ready,false);
   assert.equal((await phone('agent/snapshot',{id:'missing',height:720})).statusCode,403);
   assert.equal((await phone('agent/passkey-create')).statusCode,403);
@@ -244,6 +246,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     const app=express();
     app.use(express.json());
     receiver=installPcActions(app,{config,status:()=>'',desktopAction:async action=>{effects.push(action);},
+      windows:async key=>({sent:key==='hidden-id',rows:[{key:'hidden-id',title:'Window A',app:'Sample'}]}),
       settings:async()=>{await pause();return {onWake:'configured'};},
       pick:async()=>{await pause();return {path:''};},
       automation:async()=>{effects.push('wake');return {success:true};},
@@ -276,6 +279,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   const pin='93061528';
   const desktop=(action,extra={})=>post('agent/desktop',{action,...extra});
   assert.equal((await desktop('prepare')).status,403);
+  assert.equal((await post('agent/windows')).status,403);
   assert.equal((await save(pin)).status,403);
   assert.equal((await recover()).status,200);
   assert.equal((await save('12345678')).status,400);
@@ -298,6 +302,18 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);
   assert.equal((await post('agent/desktop-status')).remaining,0);
+  const getWindow=async()=>(await post('agent/windows')).list[0];
+  const closeWindow=id=>post('agent/close-window',{id});
+  const item=await getWindow();
+  assert.equal(item.key,undefined);
+  assert.equal((await closeWindow('hidden-id')).status,409);
+  assert.equal((await closeWindow(item.id)).status,200);
+  assert.equal((await closeWindow(item.id)).status,409);
+  const old=await getWindow();
+  await post('agent/settings-lock');
+  assert.equal((await closeWindow(old.id)).status,403);
+  await recover();
+  assert.equal((await closeWindow(old.id)).status,409);
   assert.equal((await post('agent/screens')).ready,true);
   assert.equal((await post('agent/snapshot',{height:4000,id:'missing'})).status,400);
   assert.equal((await post('agent/snapshot',{height:720,id:'missing'})).status,409);

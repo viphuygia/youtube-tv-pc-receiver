@@ -1,4 +1,13 @@
-#pc #sections [data-page=preferences] { grid-column:1/-1; }
+#pc #sections { grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; }
+#pc #sections button { font-size:clamp(11px,3.2vw,13px); }
+#tvNavigation { display:flex; width:min(100% - 32px,416px); margin:10px auto 0; gap:8px; }
+#tabs[hidden] + #tvNavigation { display:none; }
+#tvNavigation button { flex:1; background:#182238; color:#e3ebfa; font-weight:600; min-height:46px; font-size:13px; border-radius:12px; }
+#tvNavigation button:first-child { flex:1.32; }
+#openWindows .line h3 { margin:0; }
+#windowRows .line { padding:12px 0; border-top:1px solid #2b374c; }
+#windowRows .line div { min-width:0; }
+#windowRows .line button { padding:0 14px; background:#351b28; border-radius:10px; }
 #pc #snapshots h3 { margin:0; }
 #sources { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 12px; }
 #pc #sources button { padding:8px 13px; max-width:100%; background:#172133; color:#c2cfe6; border-radius:12px; }

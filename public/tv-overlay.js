@@ -286,7 +286,13 @@
     return { volume: state.volume, muted: state.muted, hasSource: false };
   }
 
+  let writingAudio=false;
   function applyAudioToPlayer(nextVol, nextMuted) {
+    writingAudio=true;
+    try { writeAudio(nextVol,nextMuted); }
+    finally { writingAudio=false; }
+  }
+  function writeAudio(nextVol, nextMuted) {
     const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
     const mp = getMoviePlayer();
     const videos = Array.from(document.querySelectorAll('video'));
@@ -416,6 +422,7 @@
         cancelAnimationFrame(zeroHideRaf);
         zeroHideRaf = null;
       }
+      if (state.muted || state.volume!==0) return;
       state.isHiddenByZeroVol = true;
       bridgeSend({ type: 'volume_zero', volume: 0, muted: false });
       if (ui.osd) ui.osd.classList.remove('visible');
@@ -427,7 +434,8 @@
   let applyingDefaultVolume = false;
   function handleObservedVolume(vol, muted, isExplicitCommand) {
     // The media prototype hooks synchronously observe our own writes.
-    if (applyingDefaultVolume) return;
+    if (applyingDefaultVolume || writingAudio) return;
+    if (muted && vol===0) vol=state.volume || state.lastNonZeroVolume || state.automationSettings.defaultVolume;
     if (!state.hasInitializedMediaState && !isExplicitCommand) {
       if (!state.volumeReady || !readCurrentAudioState().hasSource) return;
       if (!state.isStandby && vol > 0) {
@@ -444,7 +452,7 @@
     state.volume = vol;
     state.muted = muted;
 
-    if (vol > 0 && muted) cancelZeroVolumeHide(false);
+    if (muted) cancelZeroVolumeHide(false);
     if (!muted && vol > 0) {
       state.hasSeenNonZeroVolume = true;
       state.lastNonZeroVolume = vol;
@@ -826,7 +834,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.9.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.10.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1699,6 +1707,14 @@
       const mp = getMoviePlayer();
       const cur = readCurrentAudioState();
 
+      if (msg.action === 'dismissPanels' || msg.action === 'tvHome') {
+        closeModal();
+        if (msg.action==='tvHome') {
+          cancelZeroVolumeHide(false);
+          window.location.replace('https://www.youtube.com/tv');
+        }
+        return;
+      }
       if (msg.action === 'pauseForStandby') {
         if (state.automationSettings.pauseOnHide !== false) {
           state.pausedByStandby = true;
@@ -1741,10 +1757,11 @@
         applyAudioToPlayer(nextVol, cur.muted);
         handleObservedVolume(nextVol, cur.muted, true);
       } else if (msg.action === 'mute') {
-        applyAudioToPlayer(cur.volume, true);
-        handleObservedVolume(cur.volume, true, true);
+        const level=cur.volume || state.lastNonZeroVolume || state.automationSettings.defaultVolume;
+        applyAudioToPlayer(level, true);
+        handleObservedVolume(level, true, true);
       } else if (msg.action === 'unMute') {
-        const targetVol = cur.volume > 0 ? cur.volume : state.automationSettings.defaultVolume;
+        const targetVol = cur.volume || state.lastNonZeroVolume || state.automationSettings.defaultVolume;
         applyAudioToPlayer(targetVol, false);
         handleObservedVolume(targetVol, false, true);
       } else if (msg.action === 'toggleMute') {
