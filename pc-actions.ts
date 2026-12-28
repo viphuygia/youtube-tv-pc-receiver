@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
+import { desktop, type DesktopAction } from './desktop.ts';
+import { passkeys, type Passkey } from './passkey.ts';
 import { maintenance } from './maintenance.ts';
 
 const controls = ['mute','unMute','play','pause','setVolume'] as const;
@@ -21,10 +23,11 @@ type CameraSettings = {
   recording?: { revision:number; drive:string; streams:number; bitrate:number };
 };
 type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean};
-  pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean }[]; tasks: Task[] };
+  pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean; credential?:Passkey; label?:string }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
+  desktopAction?:(action:DesktopAction)=>Promise<void>;
   tlsReady?:()=>boolean;
   cameraChanged?:()=>void;
   requireTLS?:boolean;
@@ -81,6 +84,9 @@ export async function startTask(file: string, activity: Activity) {
 
 export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
+  const panel=desktop(options.desktopAction);
+  const keys=passkeys();
+  const deviceId=(key:string)=>hash('device:'+key).slice(0,16);
   let deriving=false;
   let scope: 'pair'|'settings' = 'pair';
   const settingsSessions = new Map<string,number>();
@@ -115,6 +121,8 @@ export function installPcActions(app: Express, options: Options) {
     persist(config);
     manager.clear();
     sessions.clear();
+    panel.cancel();
+    keys.reset();
     for (const owner of settingsSessions.keys()) {
       if (owner!==keepOwner || !canEdit(owner)) settingsSessions.delete(owner);
       else manager.permit(owner,settingsSessions.get(owner));
@@ -153,7 +161,8 @@ export function installPcActions(app: Express, options: Options) {
         code = '';
         const token = randomBytes(32).toString('hex');
         data.devices = [...data.devices.filter(d => d.expires > Date.now()).slice(-9),
-          { key: hash(token), secure:req.secure, expires: Date.now() + 30 * 86400000 }];
+          { key: hash(token), secure:req.secure,
+            label:/iPhone/i.test(req.get('user-agent')||'')?'iPhone':/iPad/i.test(req.get('user-agent')||'')?'iPad':/Android/i.test(req.get('user-agent')||'')?'Android':'Trình duyệt', expires: Date.now() + 30 * 86400000 }];
         save(data);
         endPin('paired');
         res.cookie('tvpc_session', token, {
@@ -183,8 +192,14 @@ export function installPcActions(app: Express, options: Options) {
       const expired=()=>fail(403,'Phiên đã hết hạn. Hãy mở lại remote.');
       const locked=!!saved.maintenancePin?.protect && !canEdit(owner);
       if (locked && !protectedSession(req)) return fail(401,'Cần ghép đôi lại qua HTTPS.');
-      if (locked && action==='/list') return res.json({locked:true});
-      if (locked && !['/agent/settings-unlock','/agent/settings-lock','/agent/unlock'].includes(action))
+      const device=saved.devices.find(d=>d.key===owner);
+      const origin=req.get('origin')!;
+      const passkeyReady=!!saved.maintenancePin?.protect && !local && protectedSession(req)
+        && /^[a-z0-9-]+(?:[.][a-z0-9-]+)*[.][a-z][a-z0-9-]*$/i.test(req.hostname);
+      const registered=passkeyReady && device?.credential?.origin===origin;
+      const lastPair=Math.max(0,...saved.devices.map(d=>d.expires-30*86400000));
+      if (locked && action==='/list') return res.json({locked:true,registered,lastPair});
+      if (locked && !['/agent/settings-unlock','/agent/settings-lock','/agent/unlock','/agent/passkey-login','/agent/passkey-verify'].includes(action))
         return fail(403,'Mở khóa bằng PIN bảo vệ trong Cài đặt.');
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
@@ -203,6 +218,8 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (command==='settings-lock' && !local) {
           sessions.delete(owner);
+          keys.reset(owner);
+          panel.cancel(owner);
           settingsSessions.delete(owner);
           manager.lock(owner);
           options.onChange?.();
@@ -210,6 +227,64 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if(command==='desktop-status') return res.json({...panel.status(),secure:local||protectedSession(req),canEdit:canEdit(owner)});
+        if(command==='desktop'){
+          if(!writable()) return expired();
+          if(!local && !protectedSession(req)) return fail(403,'Dùng HTTPS và ghép đôi lại trước khi điều khiển Windows.');
+          if(Object.keys(req.body).some(k=>k!=='action' && !(k==='key' && req.body.action==='restart')))
+            return fail(400,'Không nhận tham số bổ sung.');
+          if(req.body.action==='restart'){
+            const jobs=await manager.request('jobs',{},owner,local);
+            if(!writable()) return expired();
+            if(jobs.active) return fail(409,'Hãy chờ bảo trì hoàn tất.');
+            if(!local && (deadline||0)<Date.now()+35000) return fail(403,'Hãy mở lại quyền cài đặt trước khi khởi động lại.');
+          }
+          try {
+            const result=await panel.request(owner,req.body,writable);
+            if(!writable()) return expired();
+            return res.json({...result,secure:true,canEdit:true});
+          }
+          catch(e){return fail(400,(e as Error).message);}
+        }
+        if((panel.status().remaining || panel.status().running) && ['execute','apply-update'].includes(command))
+          return fail(409,'Hủy khởi động lại trước khi bảo trì.');
+        if(command==='devices' || command==='disconnect'){
+          if(!writable()) return expired();
+          if(command==='disconnect'){
+            const removed=data.devices.find(d=>deviceId(d.key)===req.body.id && d.key!==owner);
+            if(!removed) return fail(404,'Không tìm thấy thiết bị.');
+            code='';endPin('revoked');
+            data.devices=data.devices.filter(d=>d!==removed);
+            save(data,owner);
+          }
+          return res.json({devices:data.devices.filter(d=>d.expires>Date.now()).map(d=>({
+            id:deviceId(d.key),label:d.label||'Trình duyệt',current:d.key===owner,secure:!!d.secure,pairedAt:d.expires-30*86400000
+          }))});
+        }
+        if(command.startsWith('passkey-')){
+          if(!passkeyReady || !device) return fail(403,'Cần PIN bảo vệ và tên miền HTTPS đã ghép đôi.');
+          const login=command==='passkey-login'||command==='passkey-verify';
+          if(login && !registered) return fail(403,'Chưa đăng ký passkey.');
+          const recent=()=>writable() && (deadline||0)>Date.now()+780000;
+          if(!login && !recent()) return fail(403,'Khóa rồi mở lại bằng PIN hoặc mã TV trong 2 phút.');
+          try{
+            if(command==='passkey-login'||command==='passkey-create'){
+              const opts=await keys.begin(owner,origin,login?device.credential:undefined);
+              if(!current() || (!login && !recent())) {keys.reset(owner);return expired();}
+              return res.json(opts);
+            }
+            if(!['passkey-save','passkey-verify','passkey-remove'].includes(command)) return fail(404,'Không hỗ trợ.');
+            const credential=command==='passkey-remove'?undefined:
+              await keys.finish(owner,origin,req.body,login?device.credential:undefined);
+            if(!current() || (!login && !recent()) || !saved.devices.includes(device)) return expired();
+            const fresh=load();
+            fresh.devices=fresh.devices.map(d=>d===device?{...d,credential}:d);
+            persist(fresh);
+            keys.reset(owner);
+            if(login){settingsSessions.set(owner,Date.now()+900000);manager.permit(owner);}
+            return res.json({ok:true});
+          }catch{return fail(403,'Không xác minh được passkey. Hãy thử lại hoặc dùng PIN.');}
+        }
         if (command==='camera') return res.json({camera:data.camera||{},canEdit:canEdit(owner)});
         if (command==='save-camera') {
           const {section,revision,app,screens,drive,streams,bitrate}=req.body;
@@ -263,6 +338,7 @@ export function installPcActions(app: Express, options: Options) {
           const fresh = load();
           if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,version:2};
           else delete fresh.maintenancePin;
+          fresh.devices=fresh.devices.map(({credential,...d})=>d);
           delete fresh.pinAttempts;
           code=''; endPin('revoked');
           save(fresh,owner);
@@ -338,7 +414,7 @@ export function installPcActions(app: Express, options: Options) {
           if (!readable()) return expired();
           if (command==='jobs') {
             const editUntil=settingsSessions.get(owner)||0;
-            return res.json({...result,tlsReady:!!options.tlsReady?.()||req.secure,
+            return res.json({...result,registered,passkeyReady,tlsReady:!!options.tlsReady?.()||req.secure,
               protected:!!saved.maintenancePin?.protect,pinAllowed:local||protectedSession(req),
               hasPin:!!saved.maintenancePin,editUntil,editRemaining:Math.max(0,editUntil-Date.now()),
               canEdit:canEdit(owner)});
@@ -416,7 +492,7 @@ export function installPcActions(app: Express, options: Options) {
           const status = [os.hostname(), options.status(),
             'RAM trống ' + (os.freemem() / 2**30).toFixed(1) + ' GB',
             'TV PC chạy ' + Math.floor(process.uptime() / 60) + ' phút'].join(' · ');
-          return res.json({ local, protected:!!saved.maintenancePin?.protect,canEdit:canEdit(owner), tasks, status, history, count: data.devices.filter(d => d.expires > Date.now()).length });
+          return res.json({ local, registered, lastPair, protected:!!saved.maintenancePin?.protect,canEdit:canEdit(owner), tasks, status, history, count: data.devices.filter(d => d.expires > Date.now()).length });
         }
         const task = tasks.find(t => t.id === req.body?.id && t.enabled);
         if (!task) return fail(404, 'Tác vụ chưa được cấu hình.');
@@ -467,6 +543,7 @@ export function installPcActions(app: Express, options: Options) {
     return code;
   }
   return Object.assign(paired,{ issuePin,
+    lastPair:()=>Math.max(0,...saved.devices.map(d=>d.expires-30*86400000)),
     protected:()=>!!saved.maintenancePin?.protect,
     allowed:(req:IncomingMessage)=>paired(req) && (!saved.maintenancePin?.protect || (protectedSession(req)&&canEdit(fingerprint(req)))),
     taskOptions:()=>saved.tasks.filter(t=>t.file).map(t=>({id:t.id,name:taskName(t)})),

@@ -51,3 +51,36 @@ test('concurrent monitoring requests share one measurement',async()=>{
  assert.deepEqual(await Promise.all([read(),read(),read()]),[1,1,1]);
  assert.equal(await read(),1);
 });
+
+test('restart waits 30 seconds, respects cancellation, expiry and owner, never invokes Windows',async t=>{
+ const {desktop}=await import('../desktop.ts');
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1000000});
+ const runs=[];
+ const panel=desktop(async action=>{runs.push(action);});
+ let valid=true;
+ const send=(action,key,owner='alice')=>panel.request(owner,{action,key},()=>valid);
+ const prepare=async()=> (await send('prepare')).key;
+ const key=await prepare();
+ await assert.rejects(send('restart',key,'bob'));
+ t.mock.timers.tick(61000);
+ await assert.rejects(send('restart',key));
+ await send('restart',await prepare());
+ await assert.rejects(send('files'));
+ t.mock.timers.tick(29999);
+ assert.deepEqual(runs,[]);
+ await send('cancel');
+ t.mock.timers.tick(1000);
+ assert.deepEqual(runs,[]);
+ await send('restart',await prepare());
+ valid=false;
+ t.mock.timers.tick(30000);
+ assert.deepEqual(runs,[]);
+ valid=true;
+ await send('restart',await prepare());
+ t.mock.timers.tick(30000);
+ assert.deepEqual(runs,['restart']);
+ await Promise.resolve();
+ t.mock.timers.tick(3000);
+ await send('processes');
+ assert.deepEqual(runs,['restart','processes']);
+});

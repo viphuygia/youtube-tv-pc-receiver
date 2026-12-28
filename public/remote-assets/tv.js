@@ -309,6 +309,8 @@ async function syncStatus() {
       if (d.error) errorBox.textContent=d.error;
       throw Error();
     }
+    if(!byId('guard').hidden)return;
+    window.panel?.notify(d.lastPair);
     byId('lockNow').hidden=!d.protected;
       connectWs();
     if (start !== revision) return;

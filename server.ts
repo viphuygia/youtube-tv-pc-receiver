@@ -2641,6 +2641,7 @@ app.get('/api/status', (req, res) => {
     subtitlesEnabled,
     subtitlesLang,
     receiverStartedAt,
+    lastPair:paired.lastPair(),
     protected:!isLoopback(req) && paired.protected(),
     connectedScreenClients: connectedClients.size
   });

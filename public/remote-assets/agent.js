@@ -21,7 +21,9 @@ window.agentView = (() => {
     $('permitLocal').hidden=!allowed;
     $('permit').hidden=!local;
     $('testHide').disabled=$('testWake').disabled=$('saveTV').disabled=!allowed;
-    if (!allowed) { $('pinForm').reset(); $('pinNote').textContent=''; }
+    if (!allowed) {
+      window.panel.security({canEdit:false,protected:!$('lockNow').hidden},local);
+      $('pinForm').reset(); $('pinNote').textContent=''; }
     bootButton();
   }
   function refreshTasks() { window.dispatchEvent(new Event('tvpc-task-refresh')); }
@@ -31,6 +33,7 @@ window.agentView = (() => {
     $('settingsDigits').value='';
     try {
       await call('settings-unlock',{code});
+      window.panel.refresh();
       await jobs();
       refreshTasks();
     } catch(e) { $('accessNote').textContent=error(e); }
@@ -39,7 +42,7 @@ window.agentView = (() => {
     try {
       const result=await call('settings-lock');
       if (result.locked) { window.dispatchEvent(new Event('tvpc-guard')); return; }
-      await jobs(); refreshTasks(); $('bootNote').textContent='';
+      window.panel.refresh(); await jobs(); refreshTasks(); $('bootNote').textContent='';
     }
     catch(e) { $('accessNote').textContent=error(e); }
   };
@@ -297,6 +300,7 @@ window.agentView = (() => {
   }
   async function sample() {
     if (!live || document.hidden || busy) return;
+    window.panel.refresh();
     busy=true;
     try {
       const d=await call('metrics');
@@ -413,6 +417,7 @@ window.agentView = (() => {
   async function jobs() {
     clearTimeout(jobTimer);
     const result=await call('jobs');
+    window.panel.security(result,local);
     unlocked=result.unlocked;
     $('applyTV').disabled=!unlocked;
     $('deletePin').hidden=!result.hasPin;
@@ -566,6 +571,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    window.panel.stop();
     cameraRequest++;
     cameraReady=false;
     clearTimeout(editTimer);
@@ -579,6 +585,7 @@ window.agentView = (() => {
   return {stop,start(client,admin) {
     if($('pc').hidden) return;
     api=client;local=admin;
+    window.panel.start(call);
     if(!live) {live=true;interval=setInterval(sample,15000);}
     loadCamera();
     sample();

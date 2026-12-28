@@ -124,6 +124,8 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await post('pair',{code:otp})).statusCode,403);
   assert.equal((await post('agent/settings-unlock',{code:otp})).statusCode,401);
   assert.equal((await edit(otp)).statusCode,200);
+  assert.equal((await phone('agent/desktop',{action:'prepare'})).statusCode,403);
+  assert.equal((await phone('agent/passkey-create')).statusCode,403);
   assert.equal((await edit(otp)).statusCode,403);
   assert.equal((await phone('agent/jobs')).canEdit,true);
   assert.equal((await phone('agent/save-preferences',{})).statusCode,200);
@@ -196,6 +198,13 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await edit(settings())).statusCode,200);
   assert.equal((await post('agent/save-preferences',{},false,second)).statusCode,403);
   assert.equal((await post('agent/forget-others',{},false,second)).statusCode,403);
+  const devices=(await phone('agent/devices')).devices;
+  assert.equal(devices.length,2);
+  assert.ok(!devices.some(d=>'key' in d || 'credential' in d));
+  assert.equal((await post('agent/devices',{},false,second)).statusCode,403);
+  assert.equal((await phone('agent/disconnect',{id:devices.find(d=>d.current).id})).statusCode,404);
+  assert.equal((await phone('agent/disconnect',{id:devices.find(d=>!d.current).id})).statusCode,200);
+  assert.equal((await post('list',{},false,second)).statusCode,401);
   assert.equal((await phone('agent/forget-others')).statusCode,200);
   assert.equal((await post('list',{},false,second)).statusCode,401);
   assert.equal((await phone('list')).canEdit,true);
@@ -232,7 +241,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   async function start() {
     const app=express();
     app.use(express.json());
-    receiver=installPcActions(app,{config,status:()=>'',
+    receiver=installPcActions(app,{config,status:()=>'',desktopAction:async action=>{effects.push(action);},
       settings:async()=>{await pause();return {onWake:'configured'};},
       pick:async()=>{await pause();return {path:''};},
       automation:async()=>{effects.push('wake');return {success:true};},
@@ -263,17 +272,30 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   const recover=()=>post('agent/settings-unlock',{code:receiver.issuePin(undefined,'settings')});
   const save=pin=>post('agent/maintenance-pin',{pin,protect:true});
   const pin='93061528';
+  const desktop=(action,extra={})=>post('agent/desktop',{action,...extra});
+  assert.equal((await desktop('prepare')).status,403);
   assert.equal((await save(pin)).status,403);
   assert.equal((await recover()).status,200);
   assert.equal((await save('12345678')).status,400);
   assert.equal((await save(pin)).status,200);
   assert.ok(!fs.readFileSync(config,'utf8').includes(pin));
+  assert.equal((await desktop('files',{path:'other'})).status,400);
+  assert.equal((await desktop('unknown')).status,400);
+  assert.equal((await desktop('restart')).status,400);
+  assert.equal((await post('agent/passkey-save',{id:'invalid'})).status,403);
+  const {key:ticket}=await desktop('prepare');
+  assert.ok(ticket);
+  assert.ok((await desktop('restart',{key:ticket})).remaining>0);
+  assert.equal((await desktop('cancel')).remaining,0);
+  assert.equal((await desktop('restart',{key:ticket})).status,400);
+  await desktop('restart',{key:(await desktop('prepare')).key});
   await post('agent/settings-lock');
   assert.equal((await post('list')).locked,true);
   for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera'])
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);
+  assert.equal((await post('agent/desktop-status')).remaining,0);
   async function relock(){
     assert.equal((await post('agent/settings-lock')).status,200);
     assert.equal((await recover()).status,200);

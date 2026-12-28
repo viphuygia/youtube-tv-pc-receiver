@@ -33,7 +33,7 @@ function include(name,from='.') {
     if (!manifest.optionalDependencies?.[dep] && !dep.startsWith('@types/')) include(dep,source);
   }
 }
-for (const name of ['express','ws','qrcode','yt-cast-receiver','@patrickkfkan/peer-dial']) include(name);
+for (const name of ['@simplewebauthn/server','express','ws','qrcode','yt-cast-receiver','@patrickkfkan/peer-dial']) include(name);
 fs.writeFileSync(path.join(root,'TV-PC.cmd'),[
   '@echo off','cd /d "%~dp0"','title TV PC Agent','echo http://localhost:8547/remote#pair',
   'echo Press Ctrl+C to stop TV PC.','"node.exe" server.mjs','pause',''

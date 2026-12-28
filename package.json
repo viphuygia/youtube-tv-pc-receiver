@@ -1,6 +1,6 @@
 {
   "name": "youtube-tv-pc-receiver",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "Turn any Windows PC into a YouTube Smart TV Cast Receiver with DIAL/SSDP, Google Lounge, QR Remote, and Multi-Monitor Support",
   "private": true,
   "type": "module",
@@ -15,9 +15,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:browser": "node test-browser.mjs"
+    "test:browser": "node --import tsx tests/browser.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",

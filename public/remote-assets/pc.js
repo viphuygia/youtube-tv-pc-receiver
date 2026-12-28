@@ -17,9 +17,22 @@
     $('screen').textContent=$('activity').textContent='';
     for (const field of document.querySelectorAll('input[type=password]')) field.value='';
     tasks=[];
-    document.querySelector('#guard input').focus();
+    $('useKey').hidden=true;
+    api('list').then(d=>{
+      window.panel.notify(d.lastPair);
+      $('useKey').hidden=!d.registered || !window.panel.supportsKey;
+    }).catch(()=>{});
+    if(!document.hidden)document.querySelector('#guard input').focus();
   }
   window.addEventListener('tvpc-guard',guard);
+  $('useKey').onclick=async()=>{
+    $('useKey').disabled=true;
+    try{
+      await window.panel.keyFlow((op,body)=>api('agent/'+op,body),true);
+      location.reload();
+    }catch(e){$('guardError').textContent=e.message;}
+    finally{$('useKey').disabled=false;}
+  };
   $('lockNow').onclick=async()=>{
     try {
       const result=await api('agent/settings-lock');
@@ -67,7 +80,7 @@
 
   async function api(action, body = {}) {
     const response = await fetch('/api/pc/' + action, {
-      method: 'POST', headers: {
+      method: 'POST',keepalive:action==='agent/settings-lock', headers: {
         'Content-Type': 'application/json', 'X-TV-PC': '1'
       }, body: JSON.stringify(body)
     });
@@ -131,6 +144,7 @@
   window.addEventListener('tvpc-task-refresh',()=>attempt(()=>refresh(true)));
   async function refresh(tasksOnly=false) {
     const d = await api('list');
+    window.panel.notify(d.lastPair);
     if (d.locked) { guard(); return {tasks:[],history:[],status:'Đã khóa'}; }
     if (window.pairNeeded) return location.reload();
     tasks = d.tasks;
@@ -276,7 +290,15 @@
   $('pcTab').onclick = () => tab(true);
   $('tvTab').onclick = () => tab(false);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('pc').hidden) attempt(refresh);
+    if(document.hidden && !$('lockNow').hidden && $('backgroundLock').checked){
+      guard();
+      api('agent/settings-lock').catch(()=>{$('guardError').textContent='Chưa xác nhận khóa trên PC. Kiểm tra kết nối.';});
+    }
+    if (!document.hidden && $('guard').hidden && !$('pc').hidden) attempt(refresh);
+    if (!document.hidden && !$('guard').hidden) api('list').then(d=>{
+      window.panel.notify(d.lastPair);
+      $('useKey').hidden=!d.registered || !window.panel.supportsKey;
+    }).catch(()=>{});
   });
   const pairing = location.hash === '#pair';
   tab(location.hash === '#pc' || pairing);

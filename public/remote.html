@@ -12,6 +12,7 @@
   <title>TV PC · Điều khiển</title>
   <link rel="stylesheet" href="/remote-assets/utilities.css">
   <link rel="stylesheet" href="/remote-assets/dashboard.css">
+  <script defer src="/remote-assets/panel.js"></script>
   <script defer src="/remote-assets/agent.js"></script>
   <script defer src="/remote-assets/pc.js"></script>
 </head>
@@ -56,8 +57,10 @@
     <p>Giữ TV PC chạy trên máy tính và kết nối iPhone cùng mạng Wi-Fi.</p>
     <form method="dialog"><button>Xong</button></form>
   </dialog>
+  <aside id="newDevice" role="status" hidden>Vừa có thiết bị ghép đôi. Kiểm tra trong Máy tính → Cài đặt.<button id="dismissDevice">Đóng</button></aside>
   <section id="guard" hidden>
     <h2>TV PC đang khóa</h2>
+    <button id="useKey" hidden>Mở bằng passkey</button>
     <form id="guardForm">
       <label>PIN bảo vệ<input type="password" inputmode="numeric" id="guardPin" required pattern="[0-9]{8,12}" maxlength="12" autocomplete="off"></label>
       <button>Mở khóa 15 phút</button>
@@ -92,6 +95,9 @@
         <div id="gauges" aria-live="off">Đang đọc cảm biến…</div>
         <small id="measured"></small>
         <div id="watchStatus" role="status"></div>
+        <div id="powerPending" hidden role="status">
+          <b id="powerTime"></b><button id="cancelPower">Hủy khởi động lại</button>
+        </div>
         <nav id="sections" aria-label="Thông tin máy tính">
           <button data-page="actions" aria-pressed="true">Tác vụ</button>
           <button data-page="stats">Tài nguyên</button>
@@ -114,8 +120,17 @@
               <div id="accessNote" role="status"></div>
               <button id="forgetOthers" hidden>Ngắt các điện thoại khác</button>
             </div>
+            <details id="devicePanel">
+              <summary>Thiết bị &amp; bảo mật</summary>
+              <label id="backgroundOption" class="switchRow" hidden>Khóa khi rời PWA<input type="checkbox" id="backgroundLock"></label>
+              <small id="keyHelp"></small>
+              <button id="saveKey" hidden>Đăng ký passkey</button>
+              <button id="removeKey" hidden>Gỡ passkey</button>
+              <div id="deviceList"></div>
+              <div id="deviceNote" role="status"></div>
+            </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.7.2</h3>
+            <h3>Cập nhật TV PC · v1.8.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -227,6 +242,24 @@
         </section>
       </div>
       <div id="actions">
+      <section id="desktopPanel">
+        <div class="line"><b>Windows</b><small id="uptime"></small></div>
+        <div id="desktopTools">
+          <button id="processes" disabled><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/></svg>Task Manager</button>
+          <button id="files" disabled><svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></svg>Mở thư mục</button>
+          <button id="restart" disabled><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 1 9"/></svg>Khởi động lại</button>
+        </div>
+        <button id="desktopAccess" hidden></button>
+        <small id="desktopNote" role="status"></small>
+        <dialog id="restartDialog" aria-labelledby="restartTitle">
+          <h2 id="restartTitle">Khởi động lại PC?</h2>
+          <p id="restartPC"></p>
+          <p>Camera và remote sẽ mất kết nối. Hãy lưu công việc trước. Sau khi xác nhận, bạn có 30 giây để hủy.</p>
+          <p>Remote chỉ tự chạy lại nếu đã bật khởi động cùng Windows và người dùng đăng nhập.</p>
+          <button id="startPower" class="primary">Xác nhận khởi động lại</button>
+          <button id="backPower" autofocus>Quay lại</button>
+        </dialog>
+      </section>
       <div id="tasks"></div>
       <button id="manageTasks" hidden>Mở quyền thêm và sửa tác vụ</button>
       <details id="presetPanel" hidden>
@@ -556,7 +589,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.7.2 · Điều khiển qua Wi-Fi
+    TV PC v1.8.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>
