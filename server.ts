@@ -531,7 +531,7 @@ function loadTvOverlayScript(): string {
 function buildBootstrapOverlayScript(): string {
   const overlayScript = loadTvOverlayScript();
   if (!overlayScript) return '';
-  return `window.__YT_TV_CONFIG = ${JSON.stringify({ deviceName: getEffectiveDeviceName() })};\n${overlayScript}`;
+  return `window.__YT_TV_CONFIG = ${JSON.stringify({ deviceName: getEffectiveDeviceName(), defaultVolume:defaultVolume() })};\n${overlayScript}`;
 }
 
 function cdpSend(method: string, params: Record<string, any> = {}): number {
@@ -639,7 +639,8 @@ async function remotePreferences(changes: Record<string, unknown>|undefined, aut
 }
 
 async function syncPreferences() {
-  broadcastControl({action:'preferencesChanged'});
+  broadcastControl({action:'preferencesChanged',defaultVolume:defaultVolume()});
+  if(cdpWs?.readyState===WebSocket.OPEN)registerCdpNewDocumentScript(buildBootstrapOverlayScript());
   await pushCdpStateSync();
 }
 
@@ -779,10 +780,6 @@ async function handleTvOverlayMessage(msg: any) {
     }
 
     if (shouldReloadForName) {
-      const boot = buildBootstrapOverlayScript();
-      if (boot) {
-        registerCdpNewDocumentScript(boot);
-      }
       if (!LEGACY_LOUNGE_ENABLED) {
         await stopHybridDialServer();
         await startHybridDialServer();
@@ -1441,7 +1438,12 @@ class WebCastPlayer extends Player {
 
   protected async doSetVolume(volume: { level: number; muted: boolean }): Promise<boolean> {
     console.log(`[YouTube Cast from iPhone] Set volume: ${volume.level}%, muted: ${volume.muted}`);
-    if(!volume.muted || volume.level>0) currentVolumeLevel = Math.max(0, Math.min(100, Math.round(volume.level)));
+    // A Cast sender can announce full scale on load. Only the paired remote
+    // can explicitly override the saved level for the current video.
+    if(!volume.muted && Number.isFinite(volume.level)){
+      const limit=volume.level>=100 ? currentVolumeLevel : Math.max(currentVolumeLevel,defaultVolume());
+      currentVolumeLevel=Math.max(0,Math.min(limit,Math.round(volume.level)));
+    }
     isVolumeMuted = Boolean(volume.muted);
 
     await handleVolumeAutomation(currentVolumeLevel, isVolumeMuted, 'iPhone YouTube Cast');
@@ -2686,6 +2688,7 @@ app.get('/api/status', (req, res) => {
     seekableEndTime: Math.max(currentSeekableEndTime, currentVideoDuration),
     volume: currentVolumeLevel,
     isMuted: isVolumeMuted,
+    defaultVolume:defaultVolume(),
     preferredQuality,
     subtitlesEnabled,
     subtitlesLang,

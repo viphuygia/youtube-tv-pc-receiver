@@ -31,6 +31,8 @@
     ? String(window.__YT_TV_CONFIG.deviceName)
     : 'Youtube TV (PC)';
 
+  const configured=window.__YT_TV_CONFIG?.defaultVolume;
+  const initialVolume=Number.isInteger(configured)&&configured>=1&&configured<=100?configured:30;
   const state = {
     localIp: '127.0.0.1',
     port: 8547,
@@ -39,7 +41,7 @@
     selectedDisplay: null,
     volumeReady: false,
     automationSettings: {
-      defaultVolume: 30,
+      defaultVolume: initialVolume,
       onZeroVolume: '',
       onWake: '',
       collapseOnZeroVolume: true,
@@ -48,8 +50,8 @@
     },
     qrDataUrl: '',
     isStandby: false,
-    volume: 30,
-    lastNonZeroVolume: 30,
+    volume: initialVolume,
+    lastNonZeroVolume: initialVolume,
     muted: false,
     hasSeenNonZeroVolume: false,
     hasInitializedMediaState: false,
@@ -431,6 +433,38 @@
     zeroHideRaf = requestAnimationFrame(tick);
   }
 
+  // The player and the HTML video can reset independently. Never adopt a
+  // full-scale reset as a new preference, even if the player API lags behind.
+  let manualLevel=null;
+  function safeLevel(){
+    const limit=manualLevel??state.automationSettings.defaultVolume;
+    return Math.min(limit,state.hasInitializedMediaState?(state.volume||state.lastNonZeroVolume):limit);
+  }
+  function limitElement(video){
+    if(!video || writingAudio)return;
+    const limit=safeLevel()/100;
+    if(video.volume>limit){
+      writingAudio=true;
+      try{video.volume=limit;}finally{writingAudio=false;}
+    }
+  }
+  function checkTrack(){
+    let id='';
+    try{id=getMoviePlayer()?.getVideoData?.()?.video_id;}catch{}
+    if(!id)id=(location.hash+location.search).match(/[?&]v=([\w-]{11})/)?.[1];
+    if(!id||id===state.lastVideoId)return;
+    manualLevel=null;
+    state.lastVideoId=id;
+    state.lastVideoChangeAt=Date.now();
+    state.lastNonZeroVolume=Math.min(state.lastNonZeroVolume,state.automationSettings.defaultVolume);
+  }
+  function protectPlayback(video){
+    if(writingAudio)return;
+    checkTrack();
+    limitElement(video);
+    const a=readCurrentAudioState();
+    if(a.hasSource)handleObservedVolume(a.volume,a.muted,false);
+  }
   let applyingDefaultVolume = false;
   function handleObservedVolume(vol, muted, isExplicitCommand) {
     // The media prototype hooks synchronously observe our own writes.
@@ -439,11 +473,16 @@
     if (!state.hasInitializedMediaState && !isExplicitCommand) {
       if (!state.volumeReady || !readCurrentAudioState().hasSource) return;
       if (!state.isStandby && vol > 0) {
-        vol = state.automationSettings.defaultVolume;
+        vol = Math.min(vol,state.automationSettings.defaultVolume);
         applyingDefaultVolume = true;
         try { applyAudioToPlayer(vol, muted); }
         finally { applyingDefaultVolume = false; }
       }
+    }
+    if(!isExplicitCommand && vol>safeLevel()){
+      muted=muted||state.muted;
+      vol=safeLevel();
+      applyAudioToPlayer(vol,muted);
     }
     const prevVol = state.volume;
     const prevMuted = state.muted;
@@ -682,7 +721,7 @@
       label.htmlFor = level.id;
       level.oninput = () => {
         draft.defaultVolume = Number(level.value);
-        label.textContent = 'Âm lượng khi mở TV · ' + level.value + '%';
+        label.textContent = 'Âm lượng mặc định khi mở TV và đổi video · ' + level.value + '%';
       };
       level.oninput();
       attachInputGuards(level);
@@ -834,7 +873,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.12.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.13.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1520,6 +1559,10 @@
           enumerable: volDesc.enumerable,
           get() { return volDesc.get.call(this); },
           set(val) {
+            if(!writingAudio && this instanceof HTMLVideoElement)checkTrack();
+            if(!writingAudio && this instanceof HTMLVideoElement && Number(val)>safeLevel()/100 && Number(val)<=1){
+              val=safeLevel()/100;
+            }
             volDesc.set.call(this, val);
             const a = readCurrentAudioState();
             handleObservedVolume(a.volume, a.muted, false);
@@ -1541,28 +1584,19 @@
       }
     } catch {}
 
-    document.addEventListener('volumechange', () => {
+    for(const event of ['loadstart','loadedmetadata','play']){
+      document.addEventListener(event,e=>{
+        if(e.target instanceof HTMLVideoElement)protectPlayback(e.target);
+      },true);
+    }
+    document.addEventListener('volumechange', e => {
+      if(e.target instanceof HTMLVideoElement)limitElement(e.target);
       const a = readCurrentAudioState();
       handleObservedVolume(a.volume, a.muted, false);
     }, true);
 
-    document.addEventListener('playing', () => {
-      const mp = getMoviePlayer();
-      let vidId = '';
-      try {
-        if (mp && typeof mp.getVideoData === 'function') {
-          vidId = mp.getVideoData()?.video_id || '';
-        }
-      } catch {}
-      if (!vidId) {
-        const m = (window.location.hash + window.location.search).match(/[?&]v=([\w-]{11})/);
-        if (m && m[1]) vidId = m[1];
-      }
-      if (vidId && vidId !== state.lastVideoId) {
-        state.lastVideoId = vidId;
-        state.lastVideoChangeAt = Date.now();
-      }
-
+    document.addEventListener('playing', e => {
+      protectPlayback(e.target);
       const a = readCurrentAudioState();
       if ((state.isHiddenByZeroVol || state.isStandby) && window.location.hash.includes('/watch')) {
         if (a.muted || a.volume <= 0) {
@@ -1619,10 +1653,7 @@
       mounted = false;
       mountOverlay();
     }
-    const a = readCurrentAudioState();
-    if (a.hasSource) {
-      handleObservedVolume(a.volume, a.muted, false);
-    }
+    protectPlayback(getActiveMedia());
     reportVideoMetadata();
   }, 400);
 
@@ -1639,9 +1670,12 @@
       if (Array.isArray(msg.displays)) state.displays = msg.displays;
       if (msg.selectedDisplay) state.selectedDisplay = msg.selectedDisplay;
       if (msg.automationSettings) {
+        const changed=state.automationSettings.defaultVolume!==msg.automationSettings.defaultVolume;
+        if(changed)manualLevel=null;
         state.automationSettings = msg.automationSettings;
         state.volumeReady = true;
         if (!state.hasInitializedMediaState) state.lastNonZeroVolume = state.automationSettings.defaultVolume;
+        else if(changed)state.lastNonZeroVolume=Math.min(state.lastNonZeroVolume,state.automationSettings.defaultVolume);
       }
       const qrChanged = msg.qrDataUrl && msg.qrDataUrl !== state.qrDataUrl;
       if (msg.qrDataUrl) state.qrDataUrl = msg.qrDataUrl;
@@ -1651,6 +1685,7 @@
         state.isStandby = msg.isStandby;
         if (!msg.isStandby) state.isHiddenByZeroVol = false;
       }
+      if(msg.automationSettings)protectPlayback(getActiveMedia());
       updateTopBarInfo();
       if (state.activeModal && state.activeModal !== 'settings' && state.activeModal !== 'pin' && (state.activeModal !== 'qr' || qrChanged)) renderModal();
       return;
@@ -1705,7 +1740,9 @@
     if (msg.type === 'control') {
       const vid = getActiveMedia();
       const mp = getMoviePlayer();
+      checkTrack();
       const cur = readCurrentAudioState();
+      if(cur.volume>safeLevel())cur.volume=safeLevel();
 
       if (msg.action === 'dismissPanels' || msg.action === 'tvHome') {
         closeModal();
@@ -1746,14 +1783,17 @@
         }
       } else if (msg.action === 'setVolume') {
         const nextVol = Math.max(0, Math.min(100, Math.round(Number(msg.value) || 0)));
+        manualLevel=nextVol||manualLevel;
         applyAudioToPlayer(nextVol, false);
         handleObservedVolume(nextVol, false, true);
       } else if (msg.action === 'volumeUp') {
         const nextVol = Math.min(100, cur.volume + 10);
+        manualLevel=nextVol||manualLevel;
         applyAudioToPlayer(nextVol, false);
         handleObservedVolume(nextVol, false, true);
       } else if (msg.action === 'volumeDown') {
         const nextVol = Math.max(0, cur.volume - 10);
+        manualLevel=nextVol||manualLevel;
         applyAudioToPlayer(nextVol, cur.muted);
         handleObservedVolume(nextVol, cur.muted, true);
       } else if (msg.action === 'mute') {

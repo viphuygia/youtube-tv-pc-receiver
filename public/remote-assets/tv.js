@@ -178,6 +178,7 @@ function setSubtitles(enabled,lang) {
 let currentVolume = 30;
 let lastVolume=30, audioChangedAt=0, volumeTimer;
 function syncAudio(data) {
+  if(Number.isInteger(data.defaultVolume))byId('savedLevel').textContent=data.defaultVolume+'%';
   if (performance.now()-audioChangedAt<250 && audioChangedAt) return;
   if(Number.isFinite(data.volume)){
     currentVolume=data.isMuted && !data.volume?lastVolume:data.volume;

@@ -94,6 +94,23 @@
     return data;
   }
 
+  $('saveLevel').onclick=async()=>{
+    const value=Number($('volume-slider').value);
+    const note=$('saveLevelNote');
+    if(!value){note.textContent='Chọn âm lượng từ 1 đến 100%.';return;}
+    if(!confirm('Lưu '+value+'% làm âm lượng mặc định khi mở TV và đổi video?'))return;
+    $('saveLevel').disabled=true;
+    note.textContent='Đang lưu…';
+    try{
+      const result=await api('agent/save-preferences',{defaultVolume:value});
+      if(result.defaultVolume!==value)throw Error('PC chưa xác nhận mức âm lượng.');
+      $('savedLevel').textContent=value+'%';
+      note.textContent='Đã lưu '+value+'%. Khi đổi video, TV sẽ giữ mức thấp hơn nếu bạn đã giảm âm.';
+    }catch(e){
+      note.textContent=e instanceof TypeError?'Mất kết nối với PC.':e.message+' Mở Máy tính → Cài đặt để kiểm tra quyền.';
+    }finally{$('saveLevel').disabled=false;}
+  };
+
   async function attempt(fn) {
     $('notice').textContent = '';
     try { await fn(); }

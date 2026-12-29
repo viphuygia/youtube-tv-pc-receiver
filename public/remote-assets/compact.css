@@ -39,7 +39,10 @@ body { justify-content:flex-start; color-scheme:dark; }
 #transport button, #level button { background:#151c29; border:0; min-width:44px; min-height:44px; border-radius:50%; color:#e2ebfc; }
 #transport span { font-size:11px; }
 #transport #btn-play-pause { width:54px; height:54px; color:#111624; background:#f0f4fc; box-shadow:none; }
-#level { margin-bottom:16px; }
+#audioDefault { display:flex; align-items:center; justify-content:space-between; color:#b6c5dd; font-size:13px; }
+#savedLevel { color:white; }
+#saveLevel { min-height:44px; font-weight:600; color:#ffa5b1; }
+#saveLevelNote:not(:empty) { margin-bottom:12px; color:#c4d5ec; font-size:13px; }
 #level #btn-mute { padding:0; width:44px; }
 #level svg { width:21px; height:21px; margin:auto; }
 #mute-text { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
@@ -59,3 +62,21 @@ body { justify-content:flex-start; color-scheme:dark; }
 #pc .task b { font-size:14px; font-weight:600; }
 #pc .task button:enabled:first-of-type { color:#e1ebff; background:#202c43; min-width:74px; }
 #pc #desktopAccess { color:#bbcef1; font-size:13px; }
+#pc #sections { grid-template-columns:repeat(5,minmax(0,1fr)); }
+#pc #sections > button { font-size:clamp(11px,3.05vw,13px); }
+#wireless { margin:12px 0 28px; }
+#wireless h3 { margin:14px 0; font-size:17px; color:white; font-weight:700; }
+#wifiReading { padding-bottom:16px; border-bottom:1px solid #293345; }
+#wifiReading meter { display:block; margin:4px 0; width:100%; height:16px; }
+#btState, #wifiReading strong { color:#85e1cd; }
+#btControls .line { gap:8px; }
+#pc #btControls .line > button { background:#1b273c; color:#dae7fb; border-radius:12px; flex:1; }
+#pc #btControls .line > button[aria-pressed=true] { background:#36445e; color:white; }
+#wireless small { display:block; font-size:13px; color:#aebed8; margin:10px 0; }
+#btRows .line { padding:12px 0; border-bottom:1px solid #273246; }
+#btRows .line > div { flex:1; min-width:0; }
+#btRows small { margin:0; }
+#pc #btRows .line > button { flex:none; padding:0 12px; }
+#pc #btRows .line > button.forget { color:#ffb6be; background:transparent; }
+#wireless button:disabled { opacity:.6; }
+#pc #btNote { color:#fdd992; }

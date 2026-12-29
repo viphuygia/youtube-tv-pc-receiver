@@ -593,6 +593,7 @@ window.agentView = (() => {
   async function show(next) {
     clearWindows();
     window.screenView.stop();
+    window.radioView.stop();
     page=next;
     if(!$('morePC').querySelector('[data-page="'+page+'"]')) $('morePC').open=false;
     for(const b of tabs) {
@@ -613,6 +614,7 @@ window.agentView = (() => {
         const [state]=await Promise.all([call('preferences'),jobs()]);
         fillSettings(state);
       }
+      if (page==='wireless') window.radioView.start(call);
       if (page==='snapshots') window.screenView.start(call);
       if (page==='openWindows') await loadWindows();
       if (page==='stats'||page==='storage') await inventory();
@@ -629,6 +631,7 @@ window.agentView = (() => {
   function stop() {
     clearWindows();
     window.screenView.stop();
+    window.radioView.stop();
     window.panel.stop();
     cameraRequest++;
     cameraReady=false;

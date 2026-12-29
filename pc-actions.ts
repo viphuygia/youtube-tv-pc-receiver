@@ -9,6 +9,7 @@ import { metrics, inventory, events } from './monitor.ts';
 import { desktop, desktopWindows, type DesktopAction } from './desktop.ts';
 import { installScreenShare } from './screen-share.ts';
 import { passkeys, type Passkey } from './passkey.ts';
+import {wireless,windowsRadio} from './wireless.ts';
 import { maintenance } from './maintenance.ts';
 
 const controls = ['mute','unMute','play','pause','setVolume'] as const;
@@ -30,6 +31,7 @@ type Options = {
   config: string;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
+  radio?:typeof windowsRadio;
   tlsReady?:()=>boolean;
   cameraChanged?:()=>void;
   requireTLS?:boolean;
@@ -88,6 +90,7 @@ export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
   const panel=desktop(options.desktopAction);
   const windows=options.windows||desktopWindows;
+  const radio=wireless(options.radio);
   const choices=new Map<string,{until:number;items:Map<string,string>}>();
   let listing=false;
   const keys=passkeys();
@@ -246,6 +249,20 @@ export function installPcActions(app: Express, options: Options) {
           if(!writable()||!saved.maintenancePin?.protect)return expired();
           if(!frame)return fail(409,'Nguồn bận hoặc đã dừng. Hãy tải lại danh sách.');
           return res.json({image:'data:image/jpeg;base64,'+frame.toString('base64'),at:Date.now()});
+        }
+        if(command==='wireless'){
+          const allowed=()=>writable()&&(local||protectedSession(req));
+          const wifi=req.body.action==='wifi';
+          if(!wifi&&!allowed())return fail(403,'Cần HTTPS và quyền cài đặt để quản lý Bluetooth.');
+          try{
+            const result=await radio(session!,req.body,allowed);
+            if(wifi?!readable():!allowed())return expired();
+            return res.json(result);
+          }catch(e){
+            const message=e instanceof Error?e.message:'';
+            return fail(400,/^(Lệnh không|Hãy tải lại|Bluetooth đang|Phiên đã)/.test(message)?message:
+              wifi?'Windows chưa đọc được tín hiệu Wi-Fi.':'Windows chưa hoàn tất thao tác. Kiểm tra Bluetooth trên PC.');
+          }
         }
         if(command==='windows'||command==='close-window'){
           if(!writable()||(!local && !protectedSession(req)))return fail(403,'Cần HTTPS và quyền cài đặt để quản lý cửa sổ.');

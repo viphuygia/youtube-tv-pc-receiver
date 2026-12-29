@@ -16,6 +16,7 @@
   <script defer src="/remote-assets/screens.js"></script>
   <link rel="stylesheet" href="/remote-assets/compact.css">
   <script defer src="/remote-assets/panel.js"></script>
+  <script defer src="/remote-assets/wireless.js"></script>
   <script defer src="/remote-assets/agent.js"></script>
   <script defer src="/remote-assets/pc.js"></script>
 </head>
@@ -103,6 +104,7 @@
           <button data-page="actions" aria-pressed="true">Tác vụ</button>
           <button data-page="snapshots">Màn hình</button>
           <button data-page="openWindows">Cửa sổ</button>
+          <button data-page="wireless">Kết nối</button>
           <button data-page="preferences">Cài đặt</button>
           <details id="morePC">
             <summary>Công cụ khác</summary>
@@ -114,6 +116,22 @@
             </div>
           </details>
         </nav>
+        <section id="wireless" hidden>
+          <div class="line"><h3>Wi-Fi của PC</h3><button id="wifiRefresh">Đo lại</button></div>
+          <div id="wifiReading" role="status"></div>
+          <div class="line"><h3>Bluetooth</h3><span id="btState"></span></div>
+          <button id="btAccess" hidden>Mở Cài đặt để cấp quyền Bluetooth</button>
+          <p id="btNote" role="status"></p>
+          <div id="btControls" hidden>
+            <div class="line">
+              <button id="btList">Đã ghép đôi</button>
+              <button id="btScan">+ Tìm thiết bị</button>
+            </div>
+            <small id="btHint">Để thêm loa, bật chế độ ghép đôi trên loa rồi bấm Tìm thiết bị.</small>
+            <div id="btRows"></div>
+            <button id="btSettings">Mở Bluetooth trên PC</button>
+          </div>
+        </section>
           <section id="openWindows" hidden>
             <div class="line"><h3>Cửa sổ Windows</h3><button id="refreshWindows">Tải lại</button></div>
             <small>Đóng từng cửa sổ trên PC. Trình duyệt có thể đóng nhiều tab cùng lúc. Nếu có tài liệu chưa lưu, hãy kiểm tra thông báo trên PC.</small>
@@ -163,7 +181,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.12.0</h3>
+            <h3>Cập nhật TV PC · v1.13.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -185,7 +203,7 @@
             <div id="bootNote" role="status"></div>
             <h3>YouTube TV</h3>
             <form id="tvPreferences" hidden>
-              <label>Âm lượng khi mở TV · <output id="levelText"></output>
+              <label>Âm lượng mặc định khi mở TV và đổi video · <output id="levelText"></output>
                 <input id="defaultVolume" type="range" min="1" max="100">
               </label>
               <label>Tên hiển thị khi Cast<input id="castName" maxlength="60" placeholder="Tên mặc định"></label>
@@ -415,6 +433,11 @@
           <span id="volume-display" class="font-mono text-white font-bold bg-slate-800 px-2 py-0.5 rounded text-[11px]">30%</span>
 
       </div>
+      <div id="audioDefault">
+        <span>Mặc định <strong id="savedLevel">—</strong></span>
+        <button id="saveLevel">Lưu mức hiện tại</button>
+      </div>
+      <p id="saveLevelNote" role="status"></p>
     </section>
     <details><summary>Chiếu video từ liên kết</summary>
     <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-3 shadow-lg">
@@ -591,7 +614,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.12.0 · Điều khiển qua Wi-Fi
+    TV PC v1.13.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

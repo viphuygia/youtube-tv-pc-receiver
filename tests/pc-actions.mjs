@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { installPcActions } from '../pc-actions.ts';
+import { wireless } from '../wireless.ts';
 import { startup } from '../startup.ts';
 
 test('startup has fixed launcher modes and protects another installation', {skip:process.platform!=='win32'}, async()=>{
@@ -126,6 +127,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await edit(otp)).statusCode,200);
   assert.equal((await phone('agent/desktop',{action:'prepare'})).statusCode,403);
   assert.equal((await phone('agent/windows')).statusCode,403);
+  assert.equal((await phone('agent/wireless',{action:'scan'})).statusCode,403);
   assert.equal((await phone('agent/close-window',{id:'invalid'})).statusCode,403);
   assert.equal((await phone('agent/screens')).ready,false);
   assert.equal((await phone('agent/snapshot',{id:'missing',height:720})).statusCode,403);
@@ -246,6 +248,11 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     const app=express();
     app.use(express.json());
     receiver=installPcActions(app,{config,status:()=>'',desktopAction:async action=>{effects.push(action);},
+      radio:async(action,id)=>{
+        if(action==='scan')return {state:'On',rows:[{name:'Speaker',paired:false,canPair:true,id:'secret-ID-12:34'}]};
+        if(action==='pair'&&id==='secret-ID-12:34')return 'Paired';
+        throw Error('invalid');
+      },
       windows:async key=>({sent:key==='hidden-id',rows:[{key:'hidden-id',title:'Window A',app:'Sample'}]}),
       settings:async()=>{await pause();return {onWake:'configured'};},
       pick:async()=>{await pause();return {path:''};},
@@ -279,9 +286,20 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   const pin='93061528';
   const desktop=(action,extra={})=>post('agent/desktop',{action,...extra});
   assert.equal((await desktop('prepare')).status,403);
+  const radio=(action,key)=>post('agent/wireless',{action,key});
+  assert.equal((await radio('scan')).status,403);
   assert.equal((await post('agent/windows')).status,403);
   assert.equal((await save(pin)).status,403);
   assert.equal((await recover()).status,200);
+  const nearby=await radio('scan');
+  assert.equal(nearby.rows[0].name,'Speaker');
+  assert.ok(!JSON.stringify(nearby).includes('secret-ID'));
+  const device=nearby.rows[0].key;
+  assert.equal((await radio('forget',device)).status,400);
+  assert.equal((await radio('pair','secret-ID-12:34')).status,400);
+  assert.equal((await radio('other')).status,400);
+  assert.equal((await radio('pair',device)).outcome,'Paired');
+  assert.equal((await radio('pair',device)).status,400);
   assert.equal((await save('12345678')).status,400);
   assert.equal((await post('agent/maintenance-pin',{pin:'123456',settings:true})).status,400);
   assert.equal((await post('agent/maintenance-pin',{pin,settings:true,protect:false})).status,200);
@@ -360,4 +378,28 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await unlock('20174389')).status,200);
   await interrupt('agent/save-preferences',{name:'Updated'},()=>post('forget'));
   assert.equal((await unlock('20174389')).status,401);
+});
+
+test('Bluetooth tickets expire, bind to the current session and never accept raw IDs',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:10000});
+  const changes=[];
+  const radio=wireless(async(action,id)=>{
+    if(action==='list')return {state:'On',rows:[{id:'test-11:22',name:'Speaker',paired:true}]};
+    changes.push([action,id]);
+    return 'Unpaired';
+  });
+  const session=Symbol(),other=Symbol();
+  const list=async()=>(await radio(session,{action:'list'},()=>true)).rows[0].key;
+  const forget=(key,owner=session)=>radio(owner,{action:'forget',key},()=>true);
+  const first=await list();
+  await assert.rejects(forget(first,other));
+  await assert.rejects(forget('test-11:22'));
+  t.mock.timers.tick(120001);
+  await assert.rejects(forget(first));
+  const second=await list();
+  await assert.rejects(radio(session,{action:'forget',key:second},()=>false));
+  assert.deepEqual(changes,[]);
+  await forget(second);
+  await assert.rejects(forget(second));
+  assert.deepEqual(changes,[['forget','test-11:22']]);
 });

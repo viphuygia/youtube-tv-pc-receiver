@@ -27,9 +27,15 @@ try{
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   radio:async(action,id)=>{
+     if(action==='wifi')return {rows:[{bars:4}],percent:87};
+     if(action==='list'||action==='scan')return {state:'On',rows:[{name:'Loa thử <b>',id:'private-12:34',paired:action==='list',canPair:true}]};
+     assert.equal(id,'private-12:34');
+     return action==='pair'?'Paired':'Unpaired';
+   },
    windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Test',title:'Demo'}]};},
    status:()=>'PC test',desktopAction:async action=>{runs.push(action);},
-   preferences:async()=>({defaultVolume:35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
+   preferences:async changes=>({defaultVolume:changes?.defaultVolume??35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
  app.get('/api/status',(req,res)=>res.json({protected:receiver.protected(),locked:receiver.protected()&&!receiver.allowed(req),isStandby:standby}));
  server=https.createServer({cert:fs.readFileSync(path.join(dir,'cert.pem')),key:fs.readFileSync(path.join(dir,'key.pem'))},app).listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -78,6 +84,20 @@ try{
  await page.reload();
  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
  if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
+ await click('[data-page=wireless]');
+ await page.waitForSelector('#btRows button',{visible:true});
+ assert.equal(await page.$eval('#wifiReading meter',el=>el.value),87);
+ assert.equal(await page.$eval('#btRows b',el=>el.textContent),'Loa thử <b>');
+ await click('#btScan');
+ await page.waitForSelector('#btScan[aria-pressed=true]');
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-wireless.png'});
+ for(const word of ['ghép đôi','quên']){
+   page.once('dialog',dialog=>dialog.accept());
+   await click('#btRows button');
+   await page.waitForFunction(word=>document.querySelector('#btNote').textContent.startsWith('Đã '+word),{},word);
+ }
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ console.log('Wi-Fi, simulated Bluetooth scan, pairing and removal passed');
  await click('#morePC summary');
  await click('[data-page=stats]');
  await page.waitForSelector('#stats',{visible:true});
@@ -107,6 +127,11 @@ try{
    window.out=[];
    ws={readyState:1,send:s=>window.out.push(JSON.parse(s).action==="tvKey"?JSON.parse(s).value:JSON.parse(s).action),close(){}};
  });
+ await page.evaluate(()=>syncAudio({volume:40,defaultVolume:35}));
+ assert.equal(await page.$eval('#savedLevel',el=>el.textContent),'35%');
+ page.once('dialog',dialog=>dialog.accept());
+ await click('#saveLevel');
+ await page.waitForFunction(()=>document.querySelector('#savedLevel').textContent==='40%');
  await click('[data-remote=dismissPanels]');
  await click('[data-remote=tvHome]');
  await click('#btn-mute');
@@ -170,6 +195,30 @@ try{
    if(!root.querySelector('.modal-backdrop.open'))throw Error('settings not open');
    send('dismissPanels');
    if(root.querySelector('.modal-backdrop.open'))throw Error('settings still open');
+   const mp=document.querySelector('#movie_player');
+   const v=document.createElement('video');
+   document.body.append(v);
+   window.track='abcdefghijk';
+   mp.getVideoData=()=>({video_id:track});
+   v.dispatchEvent(new Event('playing'));
+   window.resetVolume=(next,expected)=>{
+     track=next;
+     mp.setVolume(100);
+     v.volume=1;
+     v.dispatchEvent(new Event('playing'));
+     if(mp.getVolume()!==expected || v.volume!==expected/100)throw Error('Unexpected volume '+mp.getVolume()+' / '+v.volume);
+   };
+   send('setVolume',40);
+   resetVolume('bbbbbbbbbbb',40);
+   send('setVolume',72);
+   resetVolume('bbbbbbbbbbb',72);
+   resetVolume('ccccccccccc',47);
+   if(messages.some(m=>m.type==='volume_change'&&m.volume===100))throw Error('Full-scale reset reached remote');
+   mp.setVolume(100);
+ });
+ await tv.waitForFunction(()=>document.querySelector('#movie_player').getVolume()===47);
+ console.log('Default saved, media and player resets suppressed, lower level retained on next video');
+ await tv.evaluate(()=>{
    send('setVolume',57);send('setVolume',0);send('mute');
  });
  await new Promise(r=>setTimeout(r,1900));
