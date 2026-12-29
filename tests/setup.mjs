@@ -1,3 +1,4 @@
+import {setup} from '../setup-iphone.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,6 +32,7 @@ test('local iPhone setup enables trusted TLS, preserves existing files and block
       await once(secure,'listening');
       ready=true;
     }});
+  await setup(port,()=>assert.fail('must not launch a duplicate'));
   const post=(url,origin=host)=>fetch(host+url,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-TV-PC':'1'},body:'{}'});
   assert.equal((await post('/setup-iphone/enable','https://elsewhere.test')).status,403);
   assert.equal((await post('/setup-iphone/status').then(r=>r.json())).ready,false);
@@ -55,4 +57,13 @@ test('local iPhone setup enables trusted TLS, preserves existing files and block
     req.on('error',reject);req.end('{}');
   });
   assert.equal(blocked,403);
+});
+
+test('setup rejects a different site and does not launch a second server',async t=>{
+  const app=express();
+  app.get('/setup-iphone',(_,res)=>res.send('<html>other app</html>'));
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  await assert.rejects(setup(server.address().port,()=>assert.fail('duplicate')),/ung dung khac/);
 });

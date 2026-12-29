@@ -2,10 +2,16 @@
 setlocal
 cd /d "%~dp0"
 title TV PC - Setup iPhone
-echo Dang mo trang thiet lap iPhone...
-start "" "%~dp0YouTubeTV.exe" --remote-only
-powershell.exe -NoProfile -NonInteractive -Command "$url='http://localhost:8547/setup-iphone'; for($i=0;$i -lt 45;$i++){try{$page=Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2; if($page.Content.Contains('setup-iphone.js')){Start-Process $url;exit 0}}catch{};Start-Sleep -Seconds 1};exit 1"
+echo TV PC - http://127.0.0.1:8547/setup-iphone
+echo Neu tieu de co chu Select, bam Esc de tiep tuc.
+set "NODE=node.exe"
+if exist "bin\node.exe" set "NODE=%~dp0bin\node.exe"
+if exist "node.exe" set "NODE=%~dp0node.exe"
+"%NODE%" "%~dp0setup-iphone.cjs"
 if errorlevel 1 (
-  echo Chua mo duoc trang setup. Hay khoi dong lai TV PC va mo http://localhost:8547/setup-iphone
+  echo Kiem tra phien ban TV PC va log tai "%TEMP%\YouTubeTV_server.log"
   pause
+  exit /b 1
 )
+start "" "http://127.0.0.1:8547/setup-iphone"
+if errorlevel 1 pause

@@ -15,6 +15,7 @@ for (const file of ['dist','public','bin/TvWindowManager.exe','LICENSE','REMOTE.
 copy(process.execPath,'node.exe');
 copy('YouTubeTV.exe');
 copy('SETUP-IPHONE.bat');
+copy('setup-iphone.cjs');
 await build({entryPoints:['server.ts'],outfile:path.join(root,'server.mjs'),bundle:true,platform:'node',format:'esm',packages:'external'});
 // Copy the installed production dependency graph, preserving nested resolutions.
 const included=new Set();

@@ -658,6 +658,13 @@
       addPairingPanel();
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Đã mở remote trên iPhone? Chỉ cần tạo PIN ở trên. Nếu chưa, hãy quét QR hoặc mở địa chỉ bên dưới.'));
 
+      const setup=el('button','btn-secondary','Thiết lập HTTPS và PIN cho iPhone');
+      const address='http://127.0.0.1:'+state.port+'/setup-iphone';
+      setup.onclick=()=>{
+        window.open(address,'_blank','noopener,noreferrer');
+        setup.textContent='Nếu chưa mở, vào '+address+' trên PC';
+      };
+      ui.modalCard.appendChild(setup);
       const qrBox = el('div', 'qr-wrap');
       if (state.qrDataUrl) {
         const img = document.createElement('img');
@@ -873,7 +880,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.13.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.14.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1744,6 +1751,11 @@
       const cur = readCurrentAudioState();
       if(cur.volume>safeLevel())cur.volume=safeLevel();
 
+      if(msg.action==='tvSearch' && typeof msg.value==='string' && msg.value.trim()){
+        closeModal();
+        window.location.hash='#/search?q='+encodeURIComponent(msg.value.trim().slice(0,120));
+        return;
+      }
       if (msg.action === 'dismissPanels' || msg.action === 'tvHome') {
         closeModal();
         if (msg.action==='tvHome') {

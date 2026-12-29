@@ -80,3 +80,17 @@ body { justify-content:flex-start; color-scheme:dark; }
 #pc #btRows .line > button.forget { color:#ffb6be; background:transparent; }
 #wireless button:disabled { opacity:.6; }
 #pc #btNote { color:#fdd992; }
+#tvSearch { display:flex; align-items:center; margin:6px 0 0; padding:3px; background:#111827; border:1px solid #263147; border-radius:16px; }
+#tvSearch input { font-size:16px; flex:1; min-width:0; padding:0 10px; height:44px; color:white; }
+#tvSearch button { min-width:44px; min-height:44px; font-weight:650; font-size:14px; border-radius:12px; }
+#tvSearch button[type=submit] { background:#29374e; padding:0 14px; }
+#voice { color:#ffa5b1; margin-right:4px; }
+#voice svg { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; margin:auto; }
+#voice[aria-pressed=true] { background:#ca1632; color:white; }
+#voiceNote:not(:empty) { color:#c5d3eb; font-size:13px; margin:8px 4px; }
+@media(max-height:700px) {
+  #remoteTV { margin-top:4px; }
+  #directionPad { width:min(64vw,30svh); min-width:170px; margin:8px auto 12px; }
+  #transport { margin:10px 0 6px; }
+  #tabs { margin-top:6px; }
+}

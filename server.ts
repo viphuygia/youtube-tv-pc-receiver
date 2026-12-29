@@ -2051,6 +2051,8 @@ ytReceiver.on('senderDisconnect', (sender: any, implicit?: boolean) => {
 function remoteControl(input:any) {
   if (input?.type!=='control') return;
   const {action,value,enabled,lang}=input;
+  if(action==='tvSearch' && typeof value==='string' && value.trim() && value.length<=120 && !/[\uD800-\uDFFF]/u.test(value))
+    return {type:'control',action,value:value.trim()};
   if(action==='tvKey' && tvKey(value))return {type:'control',action,value};
   if (['play','pause','mute','unMute','toggleFullscreen','resync','dismissPanels','tvHome'].includes(action))
     return {type:'control',action};
@@ -2251,12 +2253,15 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
       if (data.type === 'control') {
         const relativeSeek = data.action==='seekRelative' && typeof data.value==='number' ? data.value : null;
         const hasCdpOverlay = !LEGACY_LOUNGE_ENABLED && Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN);
-        if(data.action==='tvKey'){
+        if(data.action==='tvKey'||data.action==='tvSearch'){
           if(!hasCdpOverlay || !tvPageActive || isStandby){
             ws.send(JSON.stringify({type:'navigationError',error:'Hãy bật YouTube TV trên PC trước khi dùng phím điều hướng.'}));
             return;
           }
-          pressTvKey(data.value,cdpSend);
+          if(data.action==='tvSearch'){
+            const search=remoteControl(data);
+            if(search)sendToTvOverlay(search);
+          }else pressTvKey(data.value,cdpSend);
           return;
         }
         if (data.action==='dismissPanels' || data.action==='tvHome') {
@@ -2598,7 +2603,7 @@ app.get('/remote', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.set('X-Frame-Options', 'DENY');
   res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://img.youtube.com https://i.ytimg.com; connect-src 'self' "+(req.secure?'wss://':'ws://')+req.get('host')+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-  res.set('Permissions-Policy','camera=(),microphone=(),geolocation=()');
+  res.set('Permissions-Policy',req.secure?'camera=(),microphone=(self),geolocation=()':'camera=(),microphone=(),geolocation=()');
   res.sendFile(path.resolve(__dirname, 'public', 'remote.html'));
 });
 

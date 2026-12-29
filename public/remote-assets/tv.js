@@ -110,9 +110,6 @@ function connectWs() {
         if (typeof data.subtitlesEnabled==='boolean' || data.action==='setSubtitles')
           showSubtitles(data.subtitlesEnabled??data.enabled, data.subtitlesLang||data.lang||'vi');
         syncAudio(data);
-        if (data.pairingCode) {
-          document.getElementById('tv-code-display').textContent = data.pairingCode;
-        }
       } catch {}
     };
   } catch {
@@ -335,7 +332,6 @@ async function syncStatus() {
       needsLaunch = d.mode === 'official-tv' && !d.cdpConnected && !d.isStandby;
     updateStandbyUi(d.isStandby);
     if (d.currentVideo && !d.isStandby) updatePlayingInfo(d.currentVideo);
-    if (d.pairingCode) byId('tv-code-display').textContent = d.pairingCode;
   } catch {
     if (start === revision) updateStandbyUi(null);
   } finally {
@@ -344,29 +340,11 @@ async function syncStatus() {
   }
 }
 
-function initShortcutUrl() {
-  const urlBox = document.getElementById('shortcut-url-input');
-  if (urlBox) {
-      urlBox.value = `${window.location.origin}/remote#hide`;
-  }
-}
-
-async function copyShortcutUrl() {
-  const url = `${window.location.origin}/remote#hide`;
-  try {
-    await navigator.clipboard.writeText(url);
-    alert('Đã sao chép URL. Chọn tác vụ Mở URL trong Phím tắt trên iPhone.');
-  } catch {
-    prompt('Sao chép link này để dán vào Phím tắt iPhone:', url);
-  }
-}
-
 if (window.isSecureContext && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/remote-sw.js', { scope: '/remote' }).catch(console.warn);
 }
 if (navigator.standalone) byId('install').hidden = true;
 byId('btn-standby').disabled = true;
-initShortcutUrl();
 const shortcutHide = location.hash === '#hide';
 window.addEventListener('DOMContentLoaded', async () => {
   await syncStatus();
@@ -435,8 +413,71 @@ bind('setQualityautoAuto', ()=>{ setQuality('auto', 'Auto'); });
 bind('setSubtitlesfalsevi', ()=>{ setSubtitles(false, 'vi'); });
 bind('setSubtitlestruevi', ()=>{ setSubtitles(true, 'vi'); });
 bind('setSubtitlestrueen', ()=>{ setSubtitles(true, 'en'); });
-bind('castVideoLXb3EKWsInQ4KN', ()=>{ castVideo('LXb3EKWsInQ', '4K Nature Costa Rica Wildlife'); });
-bind('castVideojfKfPfyJRdkLof', ()=>{ castVideo('jfKfPfyJRdk', 'Lofi Girl - Relax & Study'); });
-bind('castVideojNQXAC9IVRwMea', ()=>{ castVideo('jNQXAC9IVRw', 'Me at the zoo (First YouTube Video)'); });
-bind('castVideoM7lc1UVfMinusV', ()=>{ castVideo('M7lc1UVf-VE', 'YouTube Developers Demo'); });
-bind('copyShortcutUrl', ()=>{ copyShortcutUrl(); });
+
+// Only send the reviewed text. The browser handles speech recognition.
+(()=>{
+  const form=byId('tvSearch'),input=byId('searchText'),mic=byId('voice');
+  const note=text=>byId('voiceNote').textContent=text;
+  const fallback='Nhập từ khóa hoặc bấm mic trên bàn phím iPhone.';
+  let active,timer;
+  function cancel(){
+    const old=active;
+    active=null;
+    clearTimeout(timer);
+    mic.setAttribute('aria-pressed','false');
+    if(old){
+      try{old.abort();}catch{}
+      note('');
+    }
+  }
+  mic.onclick=()=>{
+    if(active){cancel();return;}
+    const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(location.protocol!=='https:'||!Speech){
+      input.focus();
+      note((location.protocol!=='https:'?'Mic trực tiếp cần HTTPS. ':'Trình duyệt chưa hỗ trợ mic trực tiếp. ')+fallback);
+      return;
+    }
+    try{
+      const recognition=active=new Speech();
+      recognition.lang='vi-VN';
+      recognition.interimResults=false;
+      recognition.continuous=false;
+      recognition.onresult=e=>{
+        if(active!==recognition)return;
+        const text=e.results[0]?.[0]?.transcript?.trim();
+        cancel();
+        if(!text){note(fallback);return;}
+        input.value=text.slice(0,input.maxLength);
+        note('Kiểm tra từ khóa rồi bấm Tìm.');
+      };
+      recognition.onerror=e=>{
+        if(active!==recognition)return;
+        cancel();
+        note((e.error==='not-allowed'?'Chưa được cấp quyền mic. ':'Chưa nhận được giọng nói. ')+fallback);
+      };
+      recognition.onend=()=>{
+        if(active!==recognition)return;
+        cancel();note(fallback);
+      };
+      mic.setAttribute('aria-pressed','true');
+      note('Đang nghe tiếng Việt… Bấm mic lần nữa để hủy.');
+      timer=setTimeout(()=>{cancel();note(fallback);},15000);
+      recognition.start();
+    }catch{cancel();input.focus();note(fallback);}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    cancel();
+    const value=input.value.trim();
+    if(!value){input.focus();note('Nhập hoặc đọc từ khóa để tìm.');return;}
+    if(isStandby!==false){note('Bật TV trước khi tìm.');return;}
+    input.blur();
+    note('');
+    sendControl('tvSearch',value);
+  };
+  input.oninput=()=>{cancel();note('');};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
+  window.addEventListener('pagehide',cancel);
+  new MutationObserver(()=>{if(byId('remoteTV').hidden)cancel();}).observe(byId('remoteTV'),{attributes:true,attributeFilter:['hidden']});
+})();

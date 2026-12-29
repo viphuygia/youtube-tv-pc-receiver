@@ -152,6 +152,29 @@ try{
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-'+width+'.png'});
  }
+ await page.evaluate(()=>{
+   window.SpeechRecognition=class {
+     start(){window.hearing=this;}
+     abort(){window.aborted=true;}
+   };
+   ws.send=s=>window.search=JSON.parse(s);
+ });
+ await click('#voice');
+ assert.equal(await page.evaluate(()=>hearing.lang),'vi-VN');
+ await page.evaluate(()=>hearing.onresult({results:[[{transcript:'du lịch Việt Nam'}]]}));
+ assert.equal(await page.evaluate(()=>window.search),undefined);
+ await click('#tvSearch button[type=submit]');
+ const query=await page.evaluate(()=>window.search);
+ assert.equal(query.action,'tvSearch');
+ assert.equal(query.value,'du lịch Việt Nam');
+ await click('#voice');
+ await page.evaluate(()=>hearing.onerror({error:'not-allowed'}));
+ assert.match(await page.$eval('#voiceNote',el=>el.textContent),/bàn phím/);
+ await click('#voice');
+ await click('#voice');
+ assert.equal(await page.$eval('#voice',el=>el.getAttribute('aria-pressed')),'false');
+ assert.equal(await page.evaluate(()=>/Video mẫu|Mã TV và hướng dẫn/.test(document.body.innerText)),false);
+ console.log('Voice search, review, cancellation and fallback passed');
  standby=true;
  await page.evaluate(()=>updateStandbyUi(true));
  assert.equal(await page.$$eval('[data-tv-key]:disabled',els=>els.length),6);
@@ -187,6 +210,14 @@ try{
    window.send=(action,value)=>__ytTvReceive({type:'control',action,value});
    __ytTvReceive({type:'stateSync',automationSettings:{defaultVolume:47,collapseOnZeroVolume:true}});
    const root=document.querySelector('#yt-tv-receiver-overlay-root').shadowRoot;
+   [...root.querySelectorAll('.bar-btn')].find(b=>b.textContent.includes('QR Remote')).click();
+   const original=window.open;
+   let opened;
+   window.open=url=>{opened=url;};
+   [...root.querySelectorAll('button')].find(b=>b.textContent.includes('Thiết lập HTTPS')).click();
+   window.open=original;
+   if(opened!=='http://127.0.0.1:8547/setup-iphone')throw Error('Unexpected setup address');
+   send('dismissPanels');
    root.querySelector('.pin-shortcut').click();
    if(!root.querySelector('.modal-backdrop.open'))throw Error('PIN not open');
    send('dismissPanels');
@@ -226,6 +257,8 @@ try{
  assert.equal(await tv.evaluate(()=>{send('unMute');return document.querySelector('#movie_player').getVolume();}),57);
  await tv.evaluate(()=>send('setVolume',0));
  await tv.waitForFunction(()=>messages.some(m=>m.type==='volume_zero'),{timeout:3500});
+ await tv.evaluate(()=>send('tvSearch','du lịch & #1'));
+ assert.equal(await tv.evaluate(()=>location.hash),'#/search?q='+encodeURIComponent('du lịch & #1'));
  await tv.evaluate(()=>send('tvHome'));
  await tv.waitForFunction(()=>!location.hash);
  await tv.close();

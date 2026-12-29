@@ -181,7 +181,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.13.0</h3>
+            <h3>Cập nhật TV PC · v1.14.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -363,6 +363,14 @@
       </button>
     </section>
     <p id="actionError" role="alert"></p>
+    <form id="tvSearch" role="search">
+      <input type="search" id="searchText" maxlength="120" placeholder="Tìm trên TV" aria-label="Tìm trên YouTube TV" enterkeyhint="search" autocomplete="off">
+      <button type="button" id="voice" aria-label="Tìm bằng giọng nói" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+      </button>
+      <button type="submit">Tìm</button>
+    </form>
+    <p id="voiceNote" role="status"></p>
     <div id="directionPad" role="group" aria-label="Điều hướng YouTube TV">
       <button data-tv-key="ArrowUp" aria-label="Lên"><svg viewBox="0 0 24 24"><path d="M5 16l7-7 7 7"/></svg></button>
       <button data-tv-key="ArrowLeft" aria-label="Trái"><svg viewBox="0 0 24 24"><path d="M16 5l-7 7 7 7"/></svg></button>
@@ -512,109 +520,10 @@
           </button>
 
     </details>
-    <details><summary>Video mẫu</summary>
-    <!-- Quick 1-Tap Preset Channels -->
-    <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-2.5 shadow-lg">
-      <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-        KÊNH XEM NHANH 1 CHẠM:
-      </div>
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <button data-remote="castVideoLXb3EKWsInQ4KN" class="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left active:scale-95 transition-all">
-          <div class="font-bold text-white">🌿 Thiên Nhiên 4K</div>
-          <div class="text-[10px] text-slate-400">Hình ảnh siêu sắc nét</div>
-        </button>
-        <button data-remote="castVideojfKfPfyJRdkLof" class="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left active:scale-95 transition-all">
-          <div class="font-bold text-white">☕ Lofi Chill Beats</div>
-          <div class="text-[10px] text-slate-400">Thư giãn làm việc</div>
-        </button>
-        <button data-remote="castVideojNQXAC9IVRwMea" class="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left active:scale-95 transition-all">
-          <div class="font-bold text-white">🐘 Me at the zoo</div>
-          <div class="text-[10px] text-slate-400">Clip ngắn kiểm tra</div>
-        </button>
-        <button data-remote="castVideoM7lc1UVfMinusV" class="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left active:scale-95 transition-all">
-          <div class="font-bold text-white">🎬 YouTube Demo</div>
-          <div class="text-[10px] text-slate-400">Video chính thức</div>
-        </button>
-      </div>
-    </div>
-
-
-    </details>
-    <details><summary>Mã TV và hướng dẫn</summary>
-    <!-- TV Code Assistant -->
-    <div class="bg-black/40 border border-slate-800/60 rounded-2xl p-3.5 space-y-2 text-xs text-slate-400">
-      <div class="flex items-center justify-between text-slate-300">
-        <span class="font-semibold text-white">Mã TV kết nối (YouTube App):</span>
-        <span id="tv-code-display" class="font-mono text-red-400 font-bold">---</span>
-      </div>
-      <p class="text-[11px] leading-relaxed">
-        Trong app YouTube trên iPhone: vào <strong>Cài đặt &gt; Xem trên TV &gt; Nhập mã TV</strong> và điền mã trên nếu muốn kết nối trực tiếp trong app YouTube.
-      </p>
-    </div>
-    <!-- Workaround Triggers for Standby / Hide TV -->
-    <div class="bg-gradient-to-r from-slate-900 via-[#101524] to-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-md">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-          <span>⚡ CÁCH ẨN TV TRỰC TIẾP TỪ IPHONE:</span>
-        </span>
-        <span class="text-[10px] text-slate-400 font-mono">3 Cách Tiện Lợi</span>
-      </div>
-
-      <!-- Option 1: Seek to End in YouTube App -->
-      <div class="bg-black/40 border border-slate-800/80 rounded-xl p-3 space-y-1">
-        <div class="text-xs font-bold text-white flex items-center gap-1.5">
-          <span class="px-1.5 py-0.5 rounded bg-red-950 text-red-400 text-[10px] font-mono border border-red-800/40">Cách 1</span>
-          <span>Tua về cuối video trong app YouTube (Seek to End)</span>
-        </div>
-        <p class="text-[11px] text-slate-300 leading-relaxed">
-          Ngay trong app YouTube trên iPhone: chỉ cần <strong>kéo thanh đỏ tua về cuối video (hết bài)</strong>. TV sẽ lập tức dừng phát và tự động thu nhỏ ẩn xuống Taskbar!
-        </p>
-      </div>
-
-      <!-- Option 2: iOS Shortcut / Siri / Control Center -->
-      <div class="bg-black/40 border border-slate-800/80 rounded-xl p-3 space-y-2">
-        <div class="text-xs font-bold text-white flex items-center gap-1.5">
-          <span class="px-1.5 py-0.5 rounded bg-blue-950 text-blue-400 text-[10px] font-mono border border-blue-800/40">Cách 2</span>
-          <span>Phím tắt iOS từ Màn hình khóa hoặc Siri</span>
-        </div>
-        <p class="text-[11px] text-slate-300 leading-relaxed">
-            Dùng tác vụ <em>Mở URL</em> của Phím tắt để mở remote. Xác nhận Ẩn TV trong Safari đã ghép đôi.
-        </p>
-        <div class="flex items-center gap-2">
-          <input
-            id="shortcut-url-input"
-            type="text"
-            readonly
-            class="flex-1 bg-black/80 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-cyan-300 select-all"
-            value=""
-          />
-          <button
-            data-remote="copyShortcutUrl"
-            class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-[11px] font-bold shrink-0 transition-all shadow-sm"
-          >
-            📋 Sao chép
-          </button>
-        </div>
-      </div>
-
-      <!-- Option 3: Web Remote Add to Home Screen -->
-      <div class="bg-black/40 border border-slate-800/80 rounded-xl p-3 space-y-1">
-        <div class="text-xs font-bold text-white flex items-center gap-1.5">
-          <span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 text-[10px] font-mono border border-emerald-800/40">Cách 3</span>
-          <span>Thêm Remote này ra Màn hình chính iPhone (PWA)</span>
-        </div>
-        <p class="text-[11px] text-slate-300 leading-relaxed">
-          Trong Safari, chọn <strong>Chia sẻ → Thêm vào Màn hình chính</strong>. Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có rồi chọn <strong>Thêm</strong>.
-        </p>
-      </div>
-    </div>
-
-
-    </details>
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.13.0 · Điều khiển qua Wi-Fi
+    TV PC v1.14.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>
