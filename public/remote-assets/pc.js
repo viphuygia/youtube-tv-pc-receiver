@@ -115,8 +115,8 @@
     const line = document.createElement('div');
     line.className = 'line task';
     const label = document.createElement('b');
-    label.textContent = (index + 1) + '. ' + t.name;
-    const run = button(t.enabled ? 'Chạy ngay' : 'Chưa cài', () => execute(t));
+    label.textContent = t.name;
+    const run = button(t.enabled ? 'Chạy' : 'Chưa cài', () => execute(t));
     run.disabled = !t.enabled;
     line.append(label, run);
     if (local && index>=2) line.append(button('Đổi tên',async()=>{
@@ -162,7 +162,9 @@
     }
     $('forget').hidden = d.local;
     $('count').textContent = d.count + ' thiết bị';
-    $('health').textContent = d.status.split(' · ').slice(0,3).join(' · ');
+    const [name,...info]=d.status.split(' · ');
+    $('pc').querySelector('h2').textContent=name;
+    $('health').textContent = info.slice(0,2).join(' · ');
     if (!tasksOnly) window.agentView.start(api, d.local);
     $('tasks').replaceChildren(...tasks.map((t, i) => row(t, i, d.canEdit)));
     if (tasks.some(t => !t.enabled)) {

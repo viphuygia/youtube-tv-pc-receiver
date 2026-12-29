@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/remote-assets/dashboard.css">
   <link rel="stylesheet" href="/remote-assets/screens.css">
   <script defer src="/remote-assets/screens.js"></script>
+  <link rel="stylesheet" href="/remote-assets/compact.css">
   <script defer src="/remote-assets/panel.js"></script>
   <script defer src="/remote-assets/agent.js"></script>
   <script defer src="/remote-assets/pc.js"></script>
@@ -79,10 +80,6 @@
     <button id="tvTab" aria-pressed="true">YouTube TV</button>
     <button id="pcTab" aria-pressed="false">Máy tính</button>
   </nav>
-  <div id="tvNavigation">
-    <button data-remote="dismissPanels">✕ Đóng PIN / Cài đặt</button>
-    <button data-remote="tvHome">⌂ Trang chủ TV</button>
-  </div>
   <section id="pc" hidden>
     <div class="line"><h2>Máy tính</h2><button id="reload">Tải lại</button></div>
     <form id="pair" hidden>
@@ -98,8 +95,6 @@
     <div id="workspace" hidden>
       <p id="health"></p>
       <div id="agent">
-        <div id="gauges" aria-live="off">Đang đọc cảm biến…</div>
-        <small id="measured"></small>
         <div id="watchStatus" role="status"></div>
         <div id="powerPending" hidden role="status">
           <b id="powerTime"></b><button id="cancelPower">Hủy khởi động lại</button>
@@ -108,11 +103,16 @@
           <button data-page="actions" aria-pressed="true">Tác vụ</button>
           <button data-page="snapshots">Màn hình</button>
           <button data-page="openWindows">Cửa sổ</button>
-          <button data-page="stats">Tài nguyên</button>
-          <button data-page="storage">Ổ đĩa</button>
-          <button data-page="programs">Phần mềm</button>
-          <button data-page="logs">Nhật ký</button>
-            <button data-page="preferences">Cài đặt</button>
+          <button data-page="preferences">Cài đặt</button>
+          <details id="morePC">
+            <summary>Công cụ khác</summary>
+            <div>
+              <button data-page="stats">Tài nguyên</button>
+              <button data-page="storage">Ổ đĩa</button>
+              <button data-page="programs">Phần mềm</button>
+              <button data-page="logs">Nhật ký</button>
+            </div>
+          </details>
         </nav>
           <section id="openWindows" hidden>
             <div class="line"><h3>Cửa sổ Windows</h3><button id="refreshWindows">Tải lại</button></div>
@@ -163,7 +163,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.11.0</h3>
+            <h3>Cập nhật TV PC · v1.12.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -201,8 +201,11 @@
               <button id="saveTV" class="primary">Lưu cài đặt TV</button>
             </form>
             <div id="tvNote" role="status"></div>
+      <button id="forget" hidden>Quên quyền truy cập trên thiết bị này</button>
           </section>
         <section id="stats" hidden>
+        <div id="gauges" aria-live="off">Đang đọc cảm biến…</div>
+        <small id="measured"></small>
           <h3>Camera và màn hình</h3>
           <div id="displays"></div>
           <details><summary>Theo dõi máy xem camera</summary>
@@ -272,7 +275,7 @@
       <div id="actions">
       <section id="desktopPanel">
         <div class="line"><b>Windows</b><small id="uptime"></small></div>
-        <div id="desktopTools">
+        <div id="desktopTools" hidden>
           <button id="processes" disabled><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/></svg>Task Manager</button>
           <button id="files" disabled><svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></svg>Mở thư mục</button>
           <button id="restart" disabled><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 1 9"/></svg>Khởi động lại</button>
@@ -304,7 +307,7 @@
         </form>
       </details>
       <button id="addTask" hidden>+ Thêm tác vụ · Chọn tệp trên PC</button>
-      <details id="consolePanel" open>
+      <details id="consolePanel">
         <summary>Thao tác nhanh</summary>
         <div id="quickActions">
           <button data-action="hide">Ẩn TV</button><button data-action="wake">Bật TV</button>
@@ -323,82 +326,40 @@
         <div class="line"><button id="makeCode">Tạo mã</button><output id="code"></output></div>
         <div class="line"><span id="count"></span><button id="revoke">Thu hồi tất cả</button></div>
       </details>
-      <button id="forget" hidden>Quên quyền truy cập trên thiết bị này</button>
     </div>
     <p id="networkWarning">HTTP chưa mã hóa. Chỉ dùng trên Wi-Fi riêng đáng tin cậy.</p>
   </section>
-  <main class="flex-1 max-w-md w-full mx-auto p-4 space-y-4">
+
+  <main id="remoteTV">
     <section id="dashboard">
-      <h2 id="tvState" role="status">Đang kiểm tra TV…</h2>
-      <div>
-        <button id="hideTV" disabled data-remote="setStandbytrue">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13Z"/></svg>Ẩn TV
-        </button>
-        <button id="wakeTV" disabled data-remote="setStandbyfalse">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6.5 5a9 9 0 1 0 11 0"/></svg>Bật TV
-        </button>
-      </div>
-      <p id="actionError" role="alert"></p>
-    </section>
-
-    <!-- Currently Playing Card -->
-    <div id="nowPlaying" hidden class="bg-gradient-to-br from-[#121524] to-[#0a0c14] border border-slate-800 rounded-2xl p-3.5 shadow-xl space-y-3">
-      <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between">
-        <span class="flex items-center gap-1.5">
-          <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping"></span>
-          <span>Đang chiếu trên PC</span>
-        </span>
-        <span id="playing-source" class="text-slate-400 text-[10px] font-normal truncate max-w-[140px]">Standby</span>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <img id="video-thumb" src="https://img.youtube.com/vi/LXb3EKWsInQ/hqdefault.jpg" alt="Thumbnail" class="w-20 h-14 rounded-xl object-cover bg-black border border-slate-800 shrink-0">
-        <div class="min-w-0 flex-1">
-          <div id="video-title" class="text-xs font-bold text-white line-clamp-2 leading-snug">Thiên Nhiên 4K Ultra HD</div>
-          <div id="video-id-display" class="text-[10px] text-slate-400 font-mono mt-0.5">ID: LXb3EKWsInQ</div>
+      <div id="displayInfo">
+        <h2 id="tvState" role="status">Đang kiểm tra TV…</h2>
+        <div id="nowPlaying" hidden>
+          <div id="video-title"></div>
+          <span hidden id="playing-source"></span><span hidden id="video-id-display"></span>
         </div>
       </div>
-    </div>
-
-    <!-- Cast Box -->
-    <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <label class="text-xs font-bold text-white flex items-center gap-1.5">
-          <svg class="w-3.5 h-3.5 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/></svg>
-          <span>Dán Link YouTube Chiếu Ngay</span>
-        </label>
-        <button data-remote="pasteFromClipboard" class="text-[10px] text-slate-400 hover:text-white bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700/60 active:scale-95 transition-all">
-          📋 Dán nhanh
-        </button>
-      </div>
-
-      <div class="relative">
-        <input 
-          id="url-input" 
-          type="text" 
-          placeholder="Dán link (youtu.be/...) hoặc video ID..." 
-          class="w-full px-3.5 py-3 bg-black/60 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500 transition-colors pr-10"
-        />
-        <button data-remote="clearVideoUrl" class="absolute right-3 top-3 text-slate-500 hover:text-slate-300 text-xs">✕</button>
-      </div>
-
-      <button 
-        data-remote="castInputVideo"
-        class="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 active:scale-98 text-white rounded-xl text-xs font-bold shadow-lg shadow-red-600/30 transition-all flex items-center justify-center gap-2"
-      >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"></path></svg>
-        <span>CHIẾU LÊN MÁY TÍNH (CAST)</span>
+      <button id="btn-standby" data-remote="toggleStandby" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
+        <span id="standby-text">Bật TV</span>
       </button>
+    </section>
+    <p id="actionError" role="alert"></p>
+    <div id="directionPad" role="group" aria-label="Điều hướng YouTube TV">
+      <button data-tv-key="ArrowUp" aria-label="Lên"><svg viewBox="0 0 24 24"><path d="M5 16l7-7 7 7"/></svg></button>
+      <button data-tv-key="ArrowLeft" aria-label="Trái"><svg viewBox="0 0 24 24"><path d="M16 5l-7 7 7 7"/></svg></button>
+      <button data-tv-key="ArrowRight" aria-label="Phải"><svg viewBox="0 0 24 24"><path d="M8 5l7 7-7 7"/></svg></button>
+      <button data-tv-key="ArrowDown" aria-label="Xuống"><svg viewBox="0 0 24 24"><path d="M5 8l7 7 7-7"/></svg></button>
+
+      <button data-tv-key="Enter" aria-label="OK">OK</button>
     </div>
-
-    <!-- Remote Playback Controls Pad -->
-    <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-4 shadow-lg">
-      <div class="text-[11px] font-bold text-slate-300 uppercase tracking-wider text-center">
-        BÀN PHÍM ĐIỀU KHIỂN TỪ XA
-      </div>
-
-      <!-- Main playback buttons -->
-      <div class="flex items-center justify-center gap-3">
+    <div id="tvNavigation">
+      <button data-tv-key="Escape"><svg viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M4 10h11a6 6 0 0 1 6 6v3"/></svg>Quay lại</button>
+      <button data-remote="tvHome"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Trang chủ</button>
+      <button data-remote="dismissPanels" aria-label="Đóng PIN và cài đặt TV"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>Đóng bảng</button>
+    </div>
+    <section id="playback" aria-label="Phát video">
+      <div id="transport">
         <!-- Rewind 30s (DVR / Live / Premiere) -->
         <button data-remote="seekRelativeMinus30" class="w-11 h-11 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-90 border border-slate-700/80 text-slate-300 flex flex-col items-center justify-center transition-all shadow-sm">
           <span class="text-[10px] font-bold font-mono">-30s</span>
@@ -411,7 +372,7 @@
         </button>
 
         <!-- Big Play/Pause -->
-        <button id="btn-play-pause" data-remote="togglePlayPause" class="w-16 h-16 rounded-3xl bg-red-600 hover:bg-red-500 active:scale-95 text-white flex items-center justify-center shadow-xl shadow-red-600/40 border border-red-400/40 transition-all">
+        <button id="btn-play-pause" aria-label="Phát hoặc tạm dừng" data-remote="togglePlayPause" class="w-16 h-16 rounded-3xl bg-red-600 hover:bg-red-500 active:scale-95 text-white flex items-center justify-center shadow-xl shadow-red-600/40 border border-red-400/40 transition-all">
           <svg id="icon-pause" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
           <svg id="icon-play" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         </button>
@@ -428,62 +389,66 @@
         </button>
       </div>
 
-      <!-- Volume & Mute Controls -->
-      <div class="bg-black/50 border border-slate-800/80 rounded-2xl p-3 space-y-2.5">
-        <div class="flex items-center justify-between text-xs">
-          <div class="flex items-center gap-1.5 text-slate-300 font-semibold">
-            <svg class="w-4 h-4 text-red-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
-            <span>Âm lượng PC</span>
-          </div>
-          <span id="volume-display" class="font-mono text-white font-bold bg-slate-800 px-2 py-0.5 rounded text-[11px]">30%</span>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <button data-remote="changeVolumeMinus10" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 border border-slate-700 text-white font-bold flex items-center justify-center text-base shadow-sm">
-            -
-          </button>
-          
-          <input 
-            id="volume-slider" 
-            type="range" 
-            min="0" 
-            max="100" 
-            value="30" 
-            data-remote="onVolumeSliderChange"
-            class="flex-1 accent-red-600 h-2 bg-slate-800 rounded-lg cursor-pointer"
-          />
-
-          <button data-remote="changeVolume10" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 border border-slate-700 text-white font-bold flex items-center justify-center text-base shadow-sm">
-            +
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 pt-1">
+      <div id="level">
           <button id="btn-mute" data-remote="toggleMute" class="py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 transition-all">
             <svg id="icon-volume-on" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
             <svg id="icon-volume-off" class="w-4 h-4 text-red-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
             <span id="mute-text">Tắt tiếng</span>
           </button>
-
-          <button data-remote="toggleFullscreen" class="py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 transition-all">
-            <svg class="w-4 h-4 text-red-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
-            <span>Toàn màn hình PC</span>
+          <button aria-label="Giảm âm lượng" data-remote="changeVolumeMinus10" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 border border-slate-700 text-white font-bold flex items-center justify-center text-base shadow-sm">
+            -
           </button>
 
-          <!-- Nút Đồng bộ lại thời gian (Timeline Resync) -->
-          <button data-remote="resync" class="py-2.5 px-3 rounded-xl bg-slate-900 border border-emerald-500/30 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5 transition-all col-span-2">
-            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-            <span>Đồng bộ lại thời gian (Sync Time)</span>
-          </button>
+          <input
+            id="volume-slider" aria-label="Âm lượng TV"
+            type="range"
+            min="0"
+            max="100"
+            value="30"
+            data-remote="onVolumeSliderChange"
+            class="flex-1 accent-red-600 h-2 bg-slate-800 rounded-lg cursor-pointer"
+          />
 
-          <!-- Nút bật/tắt Chế độ chờ (Standby) -->
-          <button id="btn-standby" data-remote="toggleStandby" class="py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5 transition-all col-span-2">
-            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
-            <span id="standby-text">Chế độ chờ (Standby)</span>
+          <button aria-label="Tăng âm lượng" data-remote="changeVolume10" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-90 border border-slate-700 text-white font-bold flex items-center justify-center text-base shadow-sm">
+            +
           </button>
-        </div>
+          <span id="volume-display" class="font-mono text-white font-bold bg-slate-800 px-2 py-0.5 rounded text-[11px]">30%</span>
+
+      </div>
+    </section>
+    <details><summary>Chiếu video từ liên kết</summary>
+    <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between">
+        <label class="text-xs font-bold text-white flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/></svg>
+          <span>Liên kết YouTube</span>
+        </label>
+        <button data-remote="pasteFromClipboard" class="text-[10px] text-slate-400 hover:text-white bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700/60 active:scale-95 transition-all">
+          📋 Dán nhanh
+        </button>
       </div>
 
+      <div class="relative">
+        <input
+          id="url-input"
+          type="text"
+          placeholder="Dán link (youtu.be/...) hoặc video ID..."
+          class="w-full px-3.5 py-3 bg-black/60 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500 transition-colors pr-10"
+        />
+        <button data-remote="clearVideoUrl" class="absolute right-3 top-3 text-slate-500 hover:text-slate-300 text-xs">✕</button>
+      </div>
+
+      <button
+        data-remote="castInputVideo"
+        class="w-full py-3 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 active:scale-98 text-white rounded-xl text-xs font-bold shadow-lg shadow-red-600/30 transition-all flex items-center justify-center gap-2"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"></path></svg>
+        <span>Chiếu lên TV</span>
+      </button>
+    </div>
+
+    </details>
+    <details><summary>Chất lượng, phụ đề và đồng bộ</summary>
       <!-- Chỉnh Độ Phân Giải (Video Quality) & Phụ Đề (Subtitles CC) -->
       <div class="bg-black/50 border border-slate-800/80 rounded-2xl p-3 space-y-3">
         <!-- Độ phân giải -->
@@ -518,8 +483,13 @@
           </div>
         </div>
       </div>
-    </div>
+          <button data-remote="resync" class="py-2.5 px-3 rounded-xl bg-slate-900 border border-emerald-500/30 active:scale-95 hover:bg-slate-800 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5 transition-all col-span-2">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            <span>Đồng bộ lại thời gian (Sync Time)</span>
+          </button>
 
+    </details>
+    <details><summary>Video mẫu</summary>
     <!-- Quick 1-Tap Preset Channels -->
     <div class="bg-[#0e111a] border border-slate-800/80 rounded-2xl p-4 space-y-2.5 shadow-lg">
       <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
@@ -545,6 +515,19 @@
       </div>
     </div>
 
+
+    </details>
+    <details><summary>Mã TV và hướng dẫn</summary>
+    <!-- TV Code Assistant -->
+    <div class="bg-black/40 border border-slate-800/60 rounded-2xl p-3.5 space-y-2 text-xs text-slate-400">
+      <div class="flex items-center justify-between text-slate-300">
+        <span class="font-semibold text-white">Mã TV kết nối (YouTube App):</span>
+        <span id="tv-code-display" class="font-mono text-red-400 font-bold">---</span>
+      </div>
+      <p class="text-[11px] leading-relaxed">
+        Trong app YouTube trên iPhone: vào <strong>Cài đặt &gt; Xem trên TV &gt; Nhập mã TV</strong> và điền mã trên nếu muốn kết nối trực tiếp trong app YouTube.
+      </p>
+    </div>
     <!-- Workaround Triggers for Standby / Hide TV -->
     <div class="bg-gradient-to-r from-slate-900 via-[#101524] to-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-md">
       <div class="flex items-center justify-between">
@@ -575,14 +558,14 @@
             Dùng tác vụ <em>Mở URL</em> của Phím tắt để mở remote. Xác nhận Ẩn TV trong Safari đã ghép đôi.
         </p>
         <div class="flex items-center gap-2">
-          <input 
-            id="shortcut-url-input" 
-            type="text" 
-            readonly 
+          <input
+            id="shortcut-url-input"
+            type="text"
+            readonly
             class="flex-1 bg-black/80 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-cyan-300 select-all"
             value=""
           />
-          <button 
+          <button
             data-remote="copyShortcutUrl"
             class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-[11px] font-bold shrink-0 transition-all shadow-sm"
           >
@@ -603,21 +586,12 @@
       </div>
     </div>
 
-    <!-- TV Code Assistant -->
-    <div class="bg-black/40 border border-slate-800/60 rounded-2xl p-3.5 space-y-2 text-xs text-slate-400">
-      <div class="flex items-center justify-between text-slate-300">
-        <span class="font-semibold text-white">Mã TV kết nối (YouTube App):</span>
-        <span id="tv-code-display" class="font-mono text-red-400 font-bold">---</span>
-      </div>
-      <p class="text-[11px] leading-relaxed">
-        Trong app YouTube trên iPhone: vào <strong>Cài đặt &gt; Xem trên TV &gt; Nhập mã TV</strong> và điền mã trên nếu muốn kết nối trực tiếp trong app YouTube.
-      </p>
-    </div>
 
+    </details>
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.11.0 · Điều khiển qua Wi-Fi
+    TV PC v1.12.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

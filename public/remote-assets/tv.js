@@ -16,12 +16,12 @@ function updateStandbyUi(standby) {
   byId('tvState').textContent = pending ? 'Đang gửi lệnh…' :
     standby === null ? 'Chưa kết nối được TV' : needsLaunch ? 'YouTube TV chưa kết nối' :
     standby ? 'TV đang ẩn' : 'TV đang hiển thị';
-  byId('hideTV').disabled = pending || standby !== false;
-  byId('wakeTV').disabled = pending || standby !== true;
+  byId('btn-standby').classList.toggle('wake',standby===true);
+  for(const b of document.querySelectorAll('[data-tv-key]'))b.disabled=pending || standby!==false;
   byId('btn-standby').disabled = pending || standby === null;
   byId('standby-text').textContent = standby ? 'Bật TV' : 'Ẩn TV';
   if (standby !== false) {
-    byId('video-title').textContent = standby ? 'TV đang ở chế độ chờ' : 'Chưa có thông tin';
+    byId('video-title').textContent = '';
     byId('video-id-display').textContent = standby ? 'Sẵn sàng nhận Cast' : '';
     byId('playing-source').textContent = '';
   }
@@ -124,7 +124,6 @@ function updatePlayingInfo(video) {
   if (video.title) document.getElementById('video-title').textContent = video.title;
   if (video.videoId) {
     document.getElementById('video-id-display').textContent = 'ID: ' + video.videoId;
-    document.getElementById('video-thumb').src = `https://img.youtube.com/vi/${video.videoId}/hqdefault.jpg`;
   }
   if (video.source) document.getElementById('playing-source').textContent = video.source;
   if (typeof video.isPlaying === 'boolean') {
@@ -386,8 +385,6 @@ function bind(key,handler,event='click') {
 }
 bind('installPWA', ()=>{ document.getElementById('instructions').showModal(); });
 bind('toggleFullscreen', ()=>{ toggleFullscreen(); });
-bind('setStandbytrue', ()=>{ setStandby(true); });
-bind('setStandbyfalse', ()=>{ setStandby(false); });
 bind('pasteFromClipboard', ()=>{ pasteFromClipboard(); });
 bind('clearVideoUrl', ()=>{ document.getElementById('url-input').value = ''; });
 bind('castInputVideo', ()=>{ castInputVideo(); });
@@ -402,6 +399,31 @@ bind('changeVolume10', ()=>{ changeVolume(10); });
 bind('toggleMute', ()=>{ toggleMute(); });
 bind('dismissPanels', ()=>sendControl('dismissPanels'));
 bind('tvHome', ()=>sendControl('tvHome'));
+let stopRepeat=()=>{};
+for(const button of document.querySelectorAll('[data-tv-key]')){
+  const key=button.dataset.tvKey;
+  const press=()=>sendControl('tvKey',key);
+  let repeated=false;
+  button.onclick=e=>{if(!repeated || !e.detail)press();repeated=false;};
+  if(!key.startsWith('Arrow'))continue;
+  button.oncontextmenu=e=>e.preventDefault();
+  button.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0)return;
+    stopRepeat();
+    repeated=false;
+    button.setPointerCapture(e.pointerId);
+    let timer;
+    const repeat=()=>{
+      if(button.disabled||document.hidden||!button.getClientRects().length||ws?.readyState!==1)return;
+      repeated=true;press();timer=setTimeout(repeat,170);
+    };
+    timer=setTimeout(repeat,380);
+    stopRepeat=()=>clearTimeout(timer);
+  };
+  button.onlostpointercapture=button.onpointerup=button.onpointercancel=()=>stopRepeat();
+}
+window.addEventListener('blur',()=>stopRepeat());
+document.addEventListener('visibilitychange',()=>stopRepeat());
 bind('resync', ()=>{ sendControl('resync'); });
 bind('toggleStandby', ()=>{ toggleStandby(); });
 bind('setQualityhighres4K', ()=>{ setQuality('highres', '4K'); });

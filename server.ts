@@ -1,4 +1,5 @@
 import express from 'express';
+import {onTvPage,pressTvKey,tvKey} from './tv-keys.ts';
 import { installSetup } from './iphone-setup.ts';
 import { installPcActions, startTask } from './pc-actions.ts';
 import { startup } from './startup.ts';
@@ -505,6 +506,7 @@ function cancelAutoStandby() {
 let cdpWs: WebSocket | null = null;
 let cdpMsgId = 1;
 let cdpTargetId = '';
+let tvPageActive=false;
 let cdpConnecting = false;
 let cdpPollerTimer: NodeJS.Timeout | null = null;
 let cdpNewDocScriptId = '';
@@ -857,6 +859,7 @@ async function pollCdpTargets() {
     if (!target) return;
 
     cdpTargetId = target.id || '';
+    tvPageActive=onTvPage(target.url);
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     cdpWs = ws;
 
@@ -922,7 +925,10 @@ async function pollCdpTargets() {
           if (!tvContexts.has(evt.params.executionContextId) || evt.params.payload.length>16384) return;
           const payload = JSON.parse(evt.params.payload || '{}');
           handleTvOverlayMessage(payload).catch(() => {});
+        } else if(evt.method==='Page.navigatedWithinDocument' && evt.params?.frameId===cdpTargetId){
+          tvPageActive=onTvPage(evt.params.url);
         } else if (evt.method === 'Page.frameNavigated' && !evt.params?.frame?.parentId) {
+          tvPageActive=onTvPage(evt.params.frame.url);
           setTimeout(() => {
             const bootstrapScript = buildBootstrapOverlayScript();
             if (bootstrapScript) {
@@ -2043,6 +2049,7 @@ ytReceiver.on('senderDisconnect', (sender: any, implicit?: boolean) => {
 function remoteControl(input:any) {
   if (input?.type!=='control') return;
   const {action,value,enabled,lang}=input;
+  if(action==='tvKey' && tvKey(value))return {type:'control',action,value};
   if (['play','pause','mute','unMute','toggleFullscreen','resync','dismissPanels','tvHome'].includes(action))
     return {type:'control',action};
   if ((action==='setVolume' && Number.isInteger(value) && value>=0 && value<=100) ||
@@ -2242,6 +2249,14 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
       if (data.type === 'control') {
         const relativeSeek = data.action==='seekRelative' && typeof data.value==='number' ? data.value : null;
         const hasCdpOverlay = !LEGACY_LOUNGE_ENABLED && Boolean(cdpWs && cdpWs.readyState === WebSocket.OPEN);
+        if(data.action==='tvKey'){
+          if(!hasCdpOverlay || !tvPageActive || isStandby){
+            ws.send(JSON.stringify({type:'navigationError',error:'Hãy bật YouTube TV trên PC trước khi dùng phím điều hướng.'}));
+            return;
+          }
+          pressTvKey(data.value,cdpSend);
+          return;
+        }
         if (data.action==='dismissPanels' || data.action==='tvHome') {
           if (!hasCdpOverlay) {
             ws.send(JSON.stringify({type:'navigationError',error:'Hãy bật YouTube TV trên PC trước.'}));

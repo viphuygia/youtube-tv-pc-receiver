@@ -1,0 +1,61 @@
+body { justify-content:flex-start; color-scheme:dark; }
+#remoteTV { width:min(100% - 32px,416px); margin:10px auto 24px; }
+#dashboard { display:flex; align-items:center; gap:10px; }
+#dashboard #displayInfo { flex:1; min-width:0; flex-direction:column; gap:2px; }
+#dashboard h2 { margin:0; font-size:17px; }
+#video-title { font-size:13px; color:#bac7dd; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#dashboard #btn-standby { flex:none; min-height:44px; padding:0 14px; border-radius:24px; font-size:14px; background:#20293a; }
+#dashboard #btn-standby.wake { background:#cd1733; }
+#dashboard svg { width:18px; height:18px; }
+#directionPad {
+  width:min(78vw,clamp(210px,30svh,268px)); aspect-ratio:1; margin:14px auto 22px;
+  position:relative; border-radius:50%; background:linear-gradient(#2b3448,#171e2c);
+  box-shadow:inset 0 1px 1px #526078,0 3px 0 #101524,0 7px 16px #0006;
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+}
+#directionPad button {
+  position:absolute; display:grid; place-items:center; border-radius:50%;
+  width:46%; height:33%; left:27%; touch-action:none;
+}
+#directionPad [data-tv-key=ArrowUp] { top:0; }
+#directionPad [data-tv-key=ArrowDown] { bottom:0; }
+#directionPad :is([data-tv-key=ArrowLeft],[data-tv-key=ArrowRight]) { top:27%; width:33%; height:46%; left:0; }
+#directionPad [data-tv-key=ArrowRight] { left:67%; }
+#directionPad [data-tv-key=Enter] {
+  width:34%; height:34%; top:33%; left:33%; color:white; font-size:20px; font-weight:700;
+  background:linear-gradient(#f72d48,#d30929); box-shadow:0 0 0 5px #0d121d, inset 0 1px 1px #ff8597;
+}
+#directionPad svg, #tvNavigation svg {
+  fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; width:30px; height:30px;
+}
+#remoteTV [data-tv-key]:disabled { opacity:.45; }
+#remoteTV button:enabled:active { transform:scale(.94); filter:brightness(1.3); }
+#directionPad button:enabled:active { background-color:#384661; }
+#remoteTV #tvNavigation { width:100%; margin:0; }
+#remoteTV #tvNavigation button { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; background:#192132; font-size:clamp(11px,3.25vw,14px); }
+#tvNavigation svg { width:17px; height:17px; }
+#transport, #level { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+#transport { margin:18px 0 12px; }
+#transport button, #level button { background:#151c29; border:0; min-width:44px; min-height:44px; border-radius:50%; color:#e2ebfc; }
+#transport span { font-size:11px; }
+#transport #btn-play-pause { width:54px; height:54px; color:#111624; background:#f0f4fc; box-shadow:none; }
+#level { margin-bottom:16px; }
+#level #btn-mute { padding:0; width:44px; }
+#level svg { width:21px; height:21px; margin:auto; }
+#mute-text { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+#level input { min-width:0; height:44px; background:transparent; }
+#volume-display { width:42px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; }
+#remoteTV > details { border-top:1px solid #242c3b; }
+#remoteTV > details > summary, #pc #morePC summary {
+  display:flex; align-items:center; justify-content:space-between; min-height:48px;
+  cursor:pointer; font-size:14px; font-weight:600; color:#c9d5e9;
+}
+#remoteTV summary::-webkit-details-marker, #morePC summary::-webkit-details-marker { display:none; }
+#remoteTV summary::after, #morePC summary::after { content:""; width:8px; height:8px; margin:0 6px; border:solid #96a8c5; border-width:0 2px 2px 0; transform:rotate(45deg); }
+#remoteTV details[open] > summary::after, #morePC[open] summary::after { transform:rotate(225deg); }
+#pc #morePC { grid-column:1/-1; padding:0; margin:0; background:none; }
+#pc #morePC summary { justify-content:center; gap:5px; min-height:44px; font-size:13px; color:#abbdd8; }
+#pc #morePC > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+#pc .task b { font-size:14px; font-weight:600; }
+#pc .task button:enabled:first-of-type { color:#e1ebff; background:#202c43; min-width:74px; }
+#pc #desktopAccess { color:#bbcef1; font-size:13px; }

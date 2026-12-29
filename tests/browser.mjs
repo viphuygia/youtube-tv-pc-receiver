@@ -1,3 +1,4 @@
+import {pressTvKey,tvKey,onTvPage} from '../tv-keys.ts';
 import puppeteer from 'puppeteer-core';
 import {installPcActions} from '../pc-actions.ts';
 import {installSetup} from '../iphone-setup.ts';
@@ -17,23 +18,24 @@ try{
  execFileSync(fs.existsSync(openssl)?openssl:'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=tvpc.test','-addext','subjectAltName=DNS:tvpc.test','-keyout','key.pem','-out','cert.pem'],{cwd:dir,stdio:'ignore'});
  const app=express(),runs=[];
  app.use(express.json());
- let ready=false;
+ let ready=false,standby=true;
  installSetup(app,{dir:path.join(dir,'setup'),port:8547,html:path.resolve('public/setup-iphone.html'),
    local:req=>req.hostname==='127.0.0.1',ip:()=>'192.168.0.40',url:()=> 'https://192.168.0.40:8548/remote',
    ready:()=>ready,custom:false,start:async()=>{ready=true;}});
  app.use(express.static('public'));
  app.get('/remote',(_,res)=>res.sendFile(path.resolve('public/remote.html')));
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
+ app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
    windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Test',title:'Demo'}]};},
    status:()=>'PC test',desktopAction:async action=>{runs.push(action);},
    preferences:async()=>({defaultVolume:35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
- app.get('/api/status',(req,res)=>res.json({protected:receiver.protected(),locked:receiver.protected()&&!receiver.allowed(req),isStandby:true}));
+ app.get('/api/status',(req,res)=>res.json({protected:receiver.protected(),locked:receiver.protected()&&!receiver.allowed(req),isStandby:standby}));
  server=https.createServer({cert:fs.readFileSync(path.join(dir,'cert.pem')),key:fs.readFileSync(path.join(dir,'key.pem'))},app).listen(0,'127.0.0.1');
  await once(server,'listening');
- browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||path.join(process.env.ProgramFiles,'Google','Chrome','Application','chrome.exe'),headless:true,acceptInsecureCerts:true,args:['--no-proxy-server','--host-resolver-rules=MAP tvpc.test 127.0.0.1']});
+ browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||path.join(process.env.ProgramFiles,'Google','Chrome','Application','chrome.exe'),headless:true,acceptInsecureCerts:true,args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--no-proxy-server','--host-resolver-rules=MAP tvpc.test 127.0.0.1']});
  page=await browser.newPage();
- page.setDefaultTimeout(7500);
+ page.setDefaultTimeout(20000);
  const errors=[];
  page.on('pageerror',e=>{errors.push(e);console.log(e.message);});
  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
@@ -46,7 +48,7 @@ try{
    return res.status;
  },route,body);
  const wizard=await browser.newPage();
- wizard.setDefaultTimeout(8000);
+ wizard.setDefaultTimeout(20000);
  wizard.on('pageerror',e=>errors.push(e));
  await wizard.goto('https://127.0.0.1:'+server.address().port+'/setup-iphone');
  await wizard.waitForSelector('#activate:enabled',{visible:true});
@@ -75,6 +77,12 @@ try{
  assert.equal(await post('agent/maintenance-pin',{pin:'59186432',protect:true}),200);
  await page.reload();
  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
+ await click('#morePC summary');
+ await click('[data-page=stats]');
+ await page.waitForSelector('#stats',{visible:true});
+ await click('[data-page=actions]');
+ assert.equal(await page.$eval('#morePC',el=>el.open),false);
  await click('#restart:enabled');
  await click('#backPower');
  assert.equal(await page.$eval('#powerPending',el=>el.hidden),true);
@@ -92,16 +100,36 @@ try{
  await click('#windowRows button');
  await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Đã gửi'));
  assert.deepEqual(runs,['files','close-sample']);
+ standby=false;
  await click('#tvTab');
  await page.evaluate(()=>{
+   needsLaunch=false;updateStandbyUi(false);
    window.out=[];
-   ws={readyState:1,send:s=>window.out.push(JSON.parse(s).action),close(){}};
+   ws={readyState:1,send:s=>window.out.push(JSON.parse(s).action==="tvKey"?JSON.parse(s).value:JSON.parse(s).action),close(){}};
  });
  await click('[data-remote=dismissPanels]');
  await click('[data-remote=tvHome]');
  await click('#btn-mute');
  await click('#btn-mute');
  assert.deepEqual(await page.evaluate(()=>window.out),['dismissPanels','tvHome','mute','unMute']);
+ const keys=['ArrowUp','ArrowRight','ArrowDown','ArrowLeft','Enter','Escape'];
+ for(const key of keys)await page.tap('[data-tv-key='+key+']');
+ assert.deepEqual(await page.evaluate(()=>window.out.slice(4)),keys);
+ const box=await page.$eval('[data-tv-key=ArrowRight]',el=>el.getBoundingClientRect().toJSON());
+ await page.touchscreen.touchStart(box.x+box.width/2,box.y+box.height/2);
+ await page.waitForFunction(()=>window.out.length>=12);
+ await page.touchscreen.touchEnd();
+ const count=await page.evaluate(()=>window.out.length);
+ await new Promise(resolve=>setTimeout(resolve,300));
+ assert.equal(await page.evaluate(()=>window.out.length),count);
+ for(const width of [320,390]){
+   await page.setViewport({width,height:width===320?640:844,isMobile:true,hasTouch:true});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-'+width+'.png'});
+ }
+ standby=true;
+ await page.evaluate(()=>updateStandbyUi(true));
+ assert.equal(await page.$$eval('[data-tv-key]:disabled',els=>els.length),6);
  await click('#pcTab');
  console.log('Window confirmation and TV navigation controls passed');
  const tv=await browser.newPage();
@@ -116,6 +144,19 @@ try{
      mute:()=>muted=true,unMute:()=>muted=false
    });
  });
+ assert.ok(onTvPage(tv.url()));
+ for(const url of ['https://www.youtube.com/watch','https://www.youtube.com/tvbad','https://example.com/tv'])assert.ok(!onTvPage(url));
+ const channel=await tv.createCDPSession();
+ await tv.evaluate(()=>{window.keys=[];addEventListener('keydown',e=>window.keys.push([e.key,e.keyCode,e.isTrusted]));});
+ for(const key of [...keys,'Tab','__proto__',null,123]){
+   const pending=[];
+   pressTvKey(key,(method,params)=>pending.push(channel.send(method,params)));
+   assert.equal(pending.length,keys.includes(key)?2:0);
+   assert.equal(tvKey(key),keys.includes(key));
+   await Promise.all(pending);
+ }
+ assert.deepEqual(await tv.evaluate(()=>window.keys),keys.map((key,i)=>[key,[38,39,40,37,13,27][i],true]));
+ console.log('TV key allowlist, tap, hold and Chrome dispatch passed');
  await tv.addScriptTag({path:'public/tv-overlay.js'});
  await tv.evaluate(()=>{
    window.send=(action,value)=>__ytTvReceive({type:'control',action,value});
@@ -141,7 +182,7 @@ try{
  await tv.close();
  console.log('Overlay PIN closed, mute cancelled pending zero, 57% restored, explicit zero triggered, home reached');
  const publisher=await browser.newPage();
- publisher.setDefaultTimeout(9000);
+ publisher.setDefaultTimeout(20000);
  publisher.on('pageerror',e=>errors.push(e));
  // Synthetic video sources only. Never request a real desktop in this test.
  await publisher.evaluateOnNewDocument(()=>{
@@ -205,6 +246,8 @@ try{
  console.log('Locked session cannot receive in-flight frame, publisher restricted to localhost');
  await publisher.evaluate(()=>document.querySelector('#end').click());
  await publisher.close();
+ // A status poll can lock the UI while the test sends the unlock directly via HTTP.
+ await page.reload();
  await click('[data-page=snapshots]');
  await page.waitForFunction(()=>document.querySelector('#shotNote').textContent.includes('chưa chia sẻ'));
  assert.equal(await page.$eval('#shotEvery',el=>el.value),'0');

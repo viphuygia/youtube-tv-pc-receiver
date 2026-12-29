@@ -594,6 +594,7 @@ window.agentView = (() => {
     clearWindows();
     window.screenView.stop();
     page=next;
+    if(!$('morePC').querySelector('[data-page="'+page+'"]')) $('morePC').open=false;
     for(const b of tabs) {
       const on=b.dataset.page===page;
       b.setAttribute('aria-pressed',String(on));

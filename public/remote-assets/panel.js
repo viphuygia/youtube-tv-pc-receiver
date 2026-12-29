@@ -16,7 +16,8 @@ window.panel=(()=>{
     const hours=Math.floor(d.uptime/3600);
     $('uptime').textContent='Đã chạy '+(hours>=24?Math.floor(hours/24)+' ngày ':'')+hours%24+' giờ '+Math.floor(d.uptime/60)%60+' phút';
     $('desktopAccess').hidden=d.secure && d.canEdit;
-    $('desktopAccess').textContent=d.secure?'Mở quyền trong Cài đặt':'Cần HTTPS · Xem hướng dẫn';
+    $('desktopTools').hidden=!d.secure||!d.canEdit;
+    $('desktopAccess').textContent=d.secure?'Mở quyền điều khiển Windows':'Thiết lập HTTPS để điều khiển Windows';
     $('desktopNote').textContent=d.note;
     $('powerPending').hidden=!d.remaining;
     available=d.secure && d.canEdit && !d.remaining && !d.running;
