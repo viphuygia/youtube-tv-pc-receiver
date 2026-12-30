@@ -20,7 +20,9 @@ window.screenView=(()=>{
     $('sources').replaceChildren();
     $('shotEvery').value='0';
     $('takeShot').disabled=$('shotEvery').disabled=true;
-    $('shareLink').hidden=true;
+    $('shotView').hidden=$('requestShare').hidden=$('screenSettings').hidden=true;
+    $('scanSources').hidden=true;
+    $('shotOptions').open=false;
   }
   function schedule(){
     clearTimeout(timer);
@@ -59,6 +61,13 @@ window.screenView=(()=>{
       if(token!==serial)return;
       clear();$('shotEvery').value='0';
       $('takeShot').disabled=false;
+      if(e.status===409){
+        try{
+          const data=await call('screens');
+          if(serial===token+1 && !data.sources.length)return scan();
+        }catch{}
+        if(serial!==token+1)return;
+      }
       note(e instanceof TypeError||e.name==='AbortError'?'Mất kết nối với PC.':e.message);
     }finally{clearTimeout(timeout);if(token===serial)$('takeShot').disabled=false;}
   }
@@ -68,19 +77,41 @@ window.screenView=(()=>{
     $('shotEvery').disabled=$('takeShot').disabled=false;
     capture();
   }
-  async function scan(){
+  function scan(){
     const client=call;
     stop();call=client;
-    if(!client || document.hidden)return;
-    const token=serial;
-    note('Đang tìm nguồn chia sẻ…');
+    if(!client||document.hidden)return;
+    note('Đang kết nối…');
+    check(serial);
+  }
+  async function check(token,until=0){
+    if(token!==serial||!call||document.hidden)return;
     try{
-      const d=await client('screens');
-      if(token!==serial)return;
-      $('shareLink').hidden=!d.local;
-      if(!d.ready)return note('Bật HTTPS và PIN bảo vệ trong Cài đặt trước khi xem.');
-      sources=d.sources;
-      if(!sources.length)return note('PC chưa chia sẻ màn hình. Chọn nguồn trên PC rồi bấm Tải lại.');
+      const data=await call('screens');
+      if(token!==serial||document.hidden)return;
+      if(!data.ready){
+        $('requestShare').hidden=true;
+        $('screenSettings').hidden=false;
+        return note('Dùng HTTPS và mở khóa bằng PIN bảo vệ để xem màn hình.');
+      }
+      sources=data.sources;
+      if(!sources.length){
+        const waiting=Date.now()<until;
+        $('requestShare').hidden=false;
+        $('requestShare').disabled=waiting;
+        $('requestShare').textContent=waiting?'Đang chờ xác nhận trên PC…':'Mở chia sẻ trên PC';
+        if(waiting){
+          note('Trên PC, bấm “Chọn màn hình hoặc cửa sổ”, rồi chọn “Chia sẻ”. Ảnh sẽ tự hiện ở đây.');
+          timer=setTimeout(()=>check(token,until),1800);
+        }else{
+          $('scanSources').hidden=!until;
+          note(until?'Chưa thấy màn hình. Bấm Tải lại nếu bạn đã chọn trên PC.':'PC chưa chia sẻ màn hình. Chọn một lần trên PC rồi giữ cửa sổ chia sẻ mở.');
+        }
+        return;
+      }
+      $('scanSources').hidden=$('shotView').hidden=false;
+      $('requestShare').hidden=true;
+      $('sources').hidden=sources.length===1;
       $('sources').replaceChildren(...sources.map((s,i)=>{
         const button=document.createElement('button');
         button.textContent=s.label;
@@ -88,8 +119,30 @@ window.screenView=(()=>{
         return button;
       }));
       select(0);
-    }catch(e){if(token===serial)note(e.message);}
+    }catch(e){
+      if(token!==serial)return;
+      $('scanSources').hidden=false;
+      $('requestShare').hidden=true;
+      note(e instanceof TypeError?'Không kết nối được PC. Bấm Tải lại.':e.message);
+    }
   }
+  $('requestShare').onclick=async()=>{
+    if(!call||document.hidden)return;
+    const token=++serial;
+    clearTimeout(timer);
+    $('requestShare').disabled=true;
+    $('scanSources').hidden=true;
+    note('Đang mở cửa sổ trên PC…');
+    try{
+      await call('open-share');
+      await check(token,Date.now()+120000);
+    }catch(e){
+      if(token!==serial)return;
+      $('scanSources').hidden=$('requestShare').disabled=false;
+      note(e instanceof TypeError?'Không kết nối được PC. Thử lại.':e.message);
+    }
+  };
+  $('screenSettings').onclick=()=>document.querySelector('[data-page=preferences]').click();
   $('takeShot').onclick=capture;
   $('scanSources').onclick=scan;
   $('shotEvery').onchange=schedule;

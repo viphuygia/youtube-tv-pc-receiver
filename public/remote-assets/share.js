@@ -8,7 +8,7 @@
       if(!d.local||!d.ready)return note('Bật HTTPS và PIN bảo vệ trong TV PC rồi tải lại trang này.');
       if(!navigator.mediaDevices?.getDisplayMedia)return note('Mở trang trên Chrome hoặc Edge bằng localhost.');
       $('choose').disabled=false;
-      note('Chưa chia sẻ. Mỗi lần chọn thêm một nguồn, tối đa 4 nguồn.');
+      note('Bạn có thể chia sẻ tối đa 4 nguồn.');
     }).catch(()=>note('Không kết nối được TV PC.'));
   function stopAll(){for(const stop of active)stop();}
   $('end').onclick=stopAll;

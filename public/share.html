@@ -10,13 +10,16 @@
 <body id="publisher">
   <main>
     <b>TV PC &nbsp; / &nbsp; WINDOWS</b>
-    <h1>Chia sẻ màn hình</h1>
-    <p>Chọn cửa sổ camera nếu chỉ muốn chia sẻ hình camera. Mọi remote đã ghép đôi qua HTTPS và mở khóa đều có thể yêu cầu ảnh. Không chia sẻ cửa sổ chứa PIN hoặc thông tin riêng tư.</p>
-    <p>Giữ trang này mở. Đóng trang hoặc bấm Dừng để kết thúc. Hình đã xem có thể được người xem lưu lại.</p>
-    <div id="publishing"></div>
-    <label>Tên hiển thị trên iPhone<input id="label" maxlength="36" placeholder="Ví dụ: Camera sân trước"></label>
+    <h1>Chọn nội dung cho iPhone</h1>
+    <p>Chọn một cửa sổ hoặc toàn màn hình, rồi bấm <strong>Chia sẻ</strong>. Ảnh sẽ tự hiện trên iPhone.</p>
     <button id="choose" disabled>Chọn màn hình hoặc cửa sổ</button>
     <button id="end" hidden>Dừng tất cả</button>
+    <div id="publishing"></div>
+    <p>Giữ cửa sổ này mở. Đóng để dừng chia sẻ.</p>
+    <p>Mọi remote đã ghép đôi qua HTTPS và mở khóa đều có thể xem và lưu ảnh. Tránh chia sẻ PIN hoặc thông tin riêng tư.</p>
+    <details><summary>Đặt tên cho nguồn tiếp theo</summary>
+      <label>Tên trên iPhone<input id="label" maxlength="36" placeholder="Ví dụ: Camera sân trước"></label>
+    </details>
     <p role="status" id="hint">Đang kiểm tra PIN bảo vệ…</p>
   </main>
 </body>

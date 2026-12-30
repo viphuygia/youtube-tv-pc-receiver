@@ -91,7 +91,7 @@
     }
     if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Hãy cập nhật TV PC trên máy tính.');
     const data = await response.json();
-    if (!response.ok) throw Error(data.error);
+    if (!response.ok) throw Object.assign(Error(data.error),{status:response.status});
     return data;
   }
 

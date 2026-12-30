@@ -80,6 +80,7 @@ const paired = installPcActions(app, {
   cameraChanged:()=>broadcastControl({action:'cameraChanged'}),
   requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
   preferences: remotePreferences,
+  openScreenPicker,
   update: remoteUpdate,
   control:(action,value)=>{
     if (!LEGACY_LOUNGE_ENABLED && cdpWs?.readyState!==WebSocket.OPEN) throw Error('TV chưa kết nối.');
@@ -1680,6 +1681,28 @@ async function isKioskRunning(): Promise<boolean> {
   return connectedClients.size > 0;
 }
 
+function installedBrowser(){
+  const candidates = [
+    process.env['ProgramFiles'] ? path.join(process.env['ProgramFiles'], 'Google/Chrome/Application/chrome.exe') : '',
+    process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Google/Chrome/Application/chrome.exe') : '',
+    process.env['LOCALAPPDATA'] ? path.join(process.env['LOCALAPPDATA'], 'Google/Chrome/Application/chrome.exe') : '',
+    process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe') : '',
+    process.env['ProgramFiles'] ? path.join(process.env['ProgramFiles'], 'Microsoft/Edge/Application/msedge.exe') : '',
+  ].filter(p => p && fs.existsSync(p));
+
+  return candidates[0];
+}
+
+function openScreenPicker():Promise<void>{
+  return new Promise((resolve,reject)=>{
+    const browser=installedBrowser();
+    if(!browser)return reject(Error('Chrome hoặc Edge chưa được cài.'));
+    const child=spawn(browser,['--app=http://127.0.0.1:'+PORT+'/share'],{detached:true,stdio:'ignore'});
+    child.once('error',reject);
+    child.once('spawn',()=>{child.unref();resolve();});
+  });
+}
+
 function launchKioskBrowser(display: DisplayInfo) {
   if (process.platform !== 'win32') return;
   updateChromeProfilePlacement(display);
@@ -1703,15 +1726,7 @@ function launchKioskBrowser(display: DisplayInfo) {
     '--start-fullscreen',
     `--app=${TV_URL}`
   ];
-  const candidates = [
-    process.env['ProgramFiles'] ? path.join(process.env['ProgramFiles'], 'Google/Chrome/Application/chrome.exe') : '',
-    process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Google/Chrome/Application/chrome.exe') : '',
-    process.env['LOCALAPPDATA'] ? path.join(process.env['LOCALAPPDATA'], 'Google/Chrome/Application/chrome.exe') : '',
-    process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe') : '',
-    process.env['ProgramFiles'] ? path.join(process.env['ProgramFiles'], 'Microsoft/Edge/Application/msedge.exe') : '',
-  ].filter(p => p && fs.existsSync(p));
-
-  const browserBin = candidates[0] || 'chrome.exe';
+  const browserBin = installedBrowser() || 'chrome.exe';
   try {
     const child = spawn(browserBin, commonArgs, { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();

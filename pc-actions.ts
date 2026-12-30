@@ -29,6 +29,7 @@ type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:st
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
+  openScreenPicker?:()=>Promise<void>;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
   radio?:typeof windowsRadio;
@@ -107,6 +108,7 @@ export function installPcActions(app: Express, options: Options) {
   const history: Activity[] = [];
   let saved: Config = fs.existsSync(options.config)
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
+  let nextPicker=0;
   const sharing=installScreenShare(app,()=>!!saved.maintenancePin?.protect);
   const load = (): Config => ({ ...saved, devices: [...saved.devices], tasks: [...saved.tasks] });
   const fingerprint = (req: IncomingMessage) => {
@@ -239,10 +241,21 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
-        if(command==='screens'||command==='snapshot'){
+        if(command==='screens'||command==='snapshot'||command==='open-share'){
           const ready=!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
           if(command==='screens') return res.json({local,ready,sources:ready?sharing.list():[]});
           if(!ready)return fail(403,'Cần HTTPS và PIN bảo vệ để xem màn hình.');
+          if(command==='open-share'){
+            if(Object.keys(req.body).length)return fail(400,'Không nhận tham số mở cửa sổ.');
+            if(!options.openScreenPicker)return fail(503,'Không thể mở chia sẻ trên PC.');
+            if(!sharing.list().length && Date.now()>=nextPicker){
+              nextPicker=Date.now()+15000;
+              try{await options.openScreenPicker();}
+              catch{nextPicker=0;return fail(503,'Không mở được cửa sổ. Kiểm tra Chrome hoặc Edge trên PC.');}
+            }
+            if(!writable()||!saved.maintenancePin?.protect)return expired();
+            return res.json({ok:true});
+          }
           const {id,height}=req.body;
           if(typeof id!=='string'||![720,1080].includes(height))return fail(400,'Nguồn hoặc chất lượng không hợp lệ.');
           const frame=await sharing.capture(id,height,res);

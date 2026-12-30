@@ -27,6 +27,7 @@ try{
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   openScreenPicker:async()=>{runs.push('share');},
    radio:async(action,id)=>{
      if(action==='wifi')return {rows:[{bars:4}],percent:87};
      if(action==='list'||action==='scan')return {state:'On',rows:[{name:'Loa thử <b>',id:'private-12:34',paired:action==='list',canPair:true}]};
@@ -365,6 +366,7 @@ try{
  await click('#zoomShot');
  await click('#closeShot');
  await new Promise(r=>setTimeout(r,1000));
+ await click('#shotOptions summary');
  await page.select('#shotSize','1080');
  await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1920);
  await page.select('#shotEvery','5');
@@ -391,12 +393,27 @@ try{
  assert.equal(await post('agent/unlock',{code:'59186432'}),200);
  console.log('Locked session cannot receive in-flight frame, publisher restricted to localhost');
  await publisher.evaluate(()=>document.querySelector('#end').click());
- await publisher.close();
+ // Start a fresh picker without the previous test's delayed frame upload.
+ await publisher.reload();
+ await publisher.waitForSelector('#choose:enabled');
  // A status poll can lock the UI while the test sends the unlock directly via HTTP.
  await page.reload();
  await click('[data-page=snapshots]');
  await page.waitForFunction(()=>document.querySelector('#shotNote').textContent.includes('chưa chia sẻ'));
  assert.equal(await page.$eval('#shotEvery',el=>el.value),'0');
+ assert.equal(await page.$eval('#shotView',el=>el.hidden),true);
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/share-empty.png'});
+ await click('#requestShare');
+ await page.waitForFunction(()=>document.querySelector('#shotNote').textContent.includes('Ảnh sẽ tự hiện'));
+ assert.equal(runs.filter(x=>x==='share').length,1);
+ assert.equal(await post('agent/open-share',{}),200);
+ assert.equal(runs.filter(x=>x==='share').length,1);
+ await publisher.evaluate(()=>document.querySelector('#choose').click());
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1280);
+ assert.equal(await page.$eval('#requestShare',el=>el.hidden),true);
+ assert.equal(await page.$eval('#shotOptions',el=>el.open),false);
+ console.log('Share request, duplicate suppression and automatic first frame passed');
+ await publisher.close();
  console.log('Two synthetic displays, 720p/1080p, zoom, auto refresh, clear and stop passed');
  await click('[data-page=preferences]');
  await click('#devicePanel summary');
