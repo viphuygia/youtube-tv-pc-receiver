@@ -180,28 +180,65 @@ try{
    if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-'+width+'.png'});
  }
  await page.evaluate(()=>{
+   window.voices=[];
+   window.aborts=0;
+   window.cues=0;
+   Object.defineProperty(navigator,'userAgent',{value:'iPhone',configurable:true});
+   Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+     speak(cue){window.cues++;cue.onend();},cancel(){}
+   }});
    window.SpeechRecognition=class {
-     start(){window.hearing=this;}
-     abort(){window.aborted=true;}
+     start(){window.hearing=this;voices.push(this);this.onaudiostart?.();}
+     abort(){window.aborts++;this.onerror?.({error:'aborted'});this.onend?.();}
+   };
+   window.say=(text,final=true,rec=hearing)=>{
+     const result=[{transcript:text}];
+     result.isFinal=final;
+     rec.onresult({results:[result]});
    };
    ws.send=s=>window.search=JSON.parse(s);
  });
+ for(const text of ['du lịch Việt Nam','bánh mì','cà phê']){
+   await click('#voice:enabled');
+   assert.equal(await page.evaluate(()=>hearing.lang),'vi-VN');
+   await page.evaluate(()=>say('đang nói',false));
+   assert.equal(await page.$eval('#searchText',el=>el.value),'đang nói');
+   await page.evaluate(word=>say(word),text);
+   assert.equal(await page.evaluate(()=>window.search),undefined);
+   assert.ok(await page.$eval('#voice',el=>el.disabled));
+   await click('#tvSearch button[type=submit]');
+   const query=await page.evaluate(()=>window.search);
+   assert.equal(query.action,'tvSearch');
+   assert.equal(query.value,text);
+   await page.evaluate(()=>{hearing.onend();delete window.search;});
+ }
+ assert.deepEqual(await page.evaluate(()=>[voices.length,aborts,cues]),[3,0,3]);
  await click('#voice');
- assert.equal(await page.evaluate(()=>hearing.lang),'vi-VN');
- await page.evaluate(()=>hearing.onresult({results:[[{transcript:'du lịch Việt Nam'}]]}));
- assert.equal(await page.evaluate(()=>window.search),undefined);
- await click('#tvSearch button[type=submit]');
- const query=await page.evaluate(()=>window.search);
- assert.equal(query.action,'tvSearch');
- assert.equal(query.value,'du lịch Việt Nam');
- await click('#voice');
- await page.evaluate(()=>hearing.onerror({error:'not-allowed'}));
+ await page.evaluate(()=>{say('late',true,voices[0]);voices[0].onend();});
+ assert.equal(await page.$eval('#searchText',el=>el.value),'cà phê');
+ await page.evaluate(()=>{hearing.onerror({error:'not-allowed'});hearing.onend();});
  assert.match(await page.$eval('#voiceNote',el=>el.textContent),/bàn phím/);
  await click('#voice');
  await click('#voice');
+ assert.equal(await page.evaluate(()=>aborts),1);
  assert.equal(await page.$eval('#voice',el=>el.getAttribute('aria-pressed')),'false');
+ await click('#voice');
+ await page.evaluate(()=>{say('thiếu end');hearing.onaudioend();});
+ await page.waitForSelector('#voice:enabled');
+ await click('#voice');
+ await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+ assert.equal(await page.evaluate(()=>aborts),2);
+ await click('#voice');
+ await page.evaluate(()=>{say('lượt mới');hearing.onend();});
+ assert.equal(await page.$eval('#searchText',el=>el.value),'lượt mới');
+ await click('#voice');
+ await page.waitForFunction(()=>document.querySelector('#voiceNote').textContent.includes('chưa phản hồi'));
+ await click('#voice:enabled');
+ await page.evaluate(()=>{say('phục hồi');hearing.onend();});
+ assert.equal(await page.$eval('#searchText',el=>el.value),'phục hồi');
+ await page.evaluate(()=>{delete navigator.userAgent;delete window.speechSynthesis;});
  assert.equal(await page.evaluate(()=>/Video mẫu|Mã TV và hướng dẫn/.test(document.body.innerText)),false);
- console.log('Voice search, review, cancellation and fallback passed');
+ console.log('Repeated iPhone voice sessions, interim text, stale callbacks, cancellation and missing end recovery passed');
  standby=true;
  await page.evaluate(()=>updateStandbyUi(true));
  assert.equal(await page.$$eval('[data-tv-key]:disabled',els=>els.length),6);

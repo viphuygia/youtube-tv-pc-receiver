@@ -419,15 +419,102 @@ bind('setSubtitlestrueen', ()=>{ setSubtitles(true, 'en'); });
   const form=byId('tvSearch'),input=byId('searchText'),mic=byId('voice');
   const note=text=>byId('voiceNote').textContent=text;
   const fallback='Nhập từ khóa hoặc bấm mic trên bàn phím iPhone.';
-  let active,timer;
-  function cancel(){
-    const old=active;
+  let active=null;
+  const review='Kiểm tra từ khóa rồi bấm Tìm.';
+  function reset(s){
+    if(active!==s)return;
+    clearTimeout(s.timer);
     active=null;
-    clearTimeout(timer);
+    mic.disabled=false;
     mic.setAttribute('aria-pressed','false');
-    if(old){
-      try{old.abort();}catch{}
-      note('');
+    mic.setAttribute('aria-label','Tìm bằng giọng nói');
+  }
+  function releaseStalled(s){
+    reset(s);
+    if(!s.audioEnded&&!s.aborted){
+      try{s.rec.abort();}catch{}
+    }
+  }
+  function later(s,ms,fn){
+    clearTimeout(s.timer);
+    s.timer=setTimeout(()=>{if(active===s)fn();},ms);
+  }
+  // WebKit 321436: cutting a successful session can silence subsequent ones.
+  // Keep the recognizer until its own end event, even after the user searches.
+  function finishing(s,message){
+    if(active!==s||s.closing)return;
+    s.closing=true;
+    note(message);
+    mic.disabled=true;
+    mic.setAttribute('aria-pressed','false');
+    mic.setAttribute('aria-label','Đang kết thúc nhận dạng');
+    later(s,1600,()=>releaseStalled(s));
+  }
+  function cancel(message=''){
+    const s=active;
+    if(!s||s.closing)return;
+    if(!s.rec){
+      reset(s);
+      note(message);
+      if(s.cue)window.speechSynthesis.cancel();
+      return;
+    }
+    finishing(s,message);
+    s.aborted=true;
+    try{s.rec.abort();}catch{reset(s);}
+  }
+  function start(s,Speech){
+    if(active!==s||s.rec||s.closing)return;
+    s.cue=null;
+    clearTimeout(s.timer);
+    if(document.hidden||byId('remoteTV').hidden){reset(s);return;}
+    try{
+      const rec=s.rec=new Speech();
+      const live=()=>active===s&&!s.closing;
+      rec.lang='vi-VN';
+      rec.interimResults=true;
+      rec.continuous=false;
+      const timeout=()=>cancel('Mic chưa phản hồi. Thử lại hoặc dùng mic trên bàn phím iPhone.');
+      rec.onaudiostart=()=>{
+        if(!live()||s.heard)return;
+        note('Đang nghe… Bấm mic để hủy.');
+        later(s,6500,timeout);
+      };
+      rec.onaudioend=()=>{s.audioEnded=true;};
+      rec.onspeechstart=()=>{
+        if(!live())return;
+        s.heard=true;
+        later(s,15000,timeout);
+      };
+      rec.onresult=e=>{
+        if(!live())return;
+        const results=Array.from(e.results);
+        const text=results.map(r=>r[0]?.transcript||'').join(' ').trim();
+        if(!text)return;
+        s.heard=true;
+        s.transcript=true;
+        input.value=text.slice(0,input.maxLength);
+        if(results.every(r=>r.isFinal!==false))finishing(s,review);
+        else{
+          note('Đang nghe…');
+          later(s,6500,()=>cancel(review));
+        }
+      };
+      rec.onerror=e=>{
+        if(!live())return;
+        const denied=['not-allowed','service-not-allowed'].includes(e.error);
+        finishing(s,(denied?'Chưa được cấp quyền mic. ':'Chưa nhận được giọng nói. ')+fallback);
+      };
+      rec.onend=()=>{
+        if(active!==s)return;
+        if(!s.closing)note(s.transcript?review:fallback);
+        reset(s);
+      };
+      later(s,10000,timeout);
+      rec.start();
+    }catch{
+      reset(s);
+      note('Không mở được mic. Thử lại hoặc dùng mic trên bàn phím iPhone.');
     }
   }
   mic.onclick=()=>{
@@ -438,46 +525,52 @@ bind('setSubtitlestrueen', ()=>{ setSubtitles(true, 'en'); });
       note((location.protocol!=='https:'?'Mic trực tiếp cần HTTPS. ':'Trình duyệt chưa hỗ trợ mic trực tiếp. ')+fallback);
       return;
     }
-    try{
-      const recognition=active=new Speech();
-      recognition.lang='vi-VN';
-      recognition.interimResults=false;
-      recognition.continuous=false;
-      recognition.onresult=e=>{
-        if(active!==recognition)return;
-        const text=e.results[0]?.[0]?.transcript?.trim();
-        cancel();
-        if(!text){note(fallback);return;}
-        input.value=text.slice(0,input.maxLength);
-        note('Kiểm tra từ khóa rồi bấm Tìm.');
-      };
-      recognition.onerror=e=>{
-        if(active!==recognition)return;
-        cancel();
-        note((e.error==='not-allowed'?'Chưa được cấp quyền mic. ':'Chưa nhận được giọng nói. ')+fallback);
-      };
-      recognition.onend=()=>{
-        if(active!==recognition)return;
-        cancel();note(fallback);
-      };
-      mic.setAttribute('aria-pressed','true');
-      note('Đang nghe tiếng Việt… Bấm mic lần nữa để hủy.');
-      timer=setTimeout(()=>{cancel();note(fallback);},15000);
-      recognition.start();
-    }catch{cancel();input.focus();note(fallback);}
+    input.blur();
+    const s=active={};
+    mic.setAttribute('aria-pressed','true');
+    mic.setAttribute('aria-label','Hủy tìm bằng giọng nói');
+    note('Đang mở mic…');
+    // A brief spoken cue before listening reactivates the iOS audio session.
+    const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||
+      (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    const synth=window.speechSynthesis;
+    if(ios && synth && !synth.speaking && !synth.pending && !synth.paused && window.SpeechSynthesisUtterance){
+      try{
+        const cue=s.cue=new SpeechSynthesisUtterance('Nói');
+        cue.lang='vi-VN';
+        cue.rate=1.4;
+        cue.volume=.2;
+        cue.onend=cue.onerror=()=>start(s,Speech);
+        later(s,1800,()=>{
+          synth.cancel();
+          start(s,Speech);
+        });
+        synth.speak(cue);
+        return;
+      }catch{}
+    }
+    start(s,Speech);
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    cancel();
     const value=input.value.trim();
-    if(!value){input.focus();note('Nhập hoặc đọc từ khóa để tìm.');return;}
+    if(!value){cancel();input.focus();note('Nhập hoặc đọc từ khóa để tìm.');return;}
+    if(active&&!active.closing){
+      if(!active.transcript){note('Chưa nhận được câu mới. Bấm mic để hủy.');return;}
+      finishing(active,'');
+    }
     if(isStandby!==false){note('Bật TV trước khi tìm.');return;}
     input.blur();
     note('');
     sendControl('tvSearch',value);
   };
   input.oninput=()=>{cancel();note('');};
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
-  window.addEventListener('pagehide',cancel);
-  new MutationObserver(()=>{if(byId('remoteTV').hidden)cancel();}).observe(byId('remoteTV'),{attributes:true,attributeFilter:['hidden']});
+  function leave(){
+    cancel();
+    if(active)releaseStalled(active);
+    note('');
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();});
+  window.addEventListener('pagehide',leave);
+  new MutationObserver(()=>{if(byId('remoteTV').hidden)leave();}).observe(byId('remoteTV'),{attributes:true,attributeFilter:['hidden']});
 })();
