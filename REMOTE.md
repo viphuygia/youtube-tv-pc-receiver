@@ -1,5 +1,11 @@
 # TV PC trên iPhone
 
+## TV PC 1.14.1 · Công cụ máy tính và tín hiệu Wi-Fi
+
+- Mở **Máy tính → Công cụ** cạnh tên PC để chọn Tài nguyên, Ổ đĩa, Phần mềm hoặc Nhật ký. Menu tự đóng khi bạn chọn mục, chạm ra ngoài hoặc nhấn Esc.
+- Trong **Máy tính → Kết nối**, xem mức sóng Wi-Fi bằng phần trăm, đánh giá và năm vạch. Khi Windows chỉ báo số vạch, remote hiện trực tiếp số vạch trên thang 5.
+- Bấm **Đo lại** để cập nhật. Số đo gần nhất vẫn hiển thị trong lúc chờ.
+
 ## TV PC 1.14.0 · Tìm kiếm bằng giọng nói và thiết lập iPhone
 
 - Trên tab **YouTube TV**, bấm mic, nói tiếng Việt, kiểm tra từ khóa rồi bấm **Tìm**. Bấm mic lần nữa để hủy. Remote chỉ gửi từ khóa đến TV PC. Trình duyệt có thể dùng dịch vụ nhận dạng giọng nói của nhà cung cấp.

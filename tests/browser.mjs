@@ -86,7 +86,28 @@ try{
  if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
  await click('[data-page=wireless]');
  await page.waitForSelector('#btRows button',{visible:true});
- assert.equal(await page.$eval('#wifiReading meter',el=>el.value),87);
+ await page.waitForSelector('#wifiReading strong');
+ assert.equal(await page.$eval('#wifiReading strong',el=>el.textContent),'87%');
+ assert.equal(await page.evaluate(()=>document.querySelectorAll('.wifiBars .lit').length),5);
+ await page.setViewport({width:320,height:640,isMobile:true,hasTouch:true});
+ await page.evaluate(()=>{
+   const nativeFetch=window.fetch;
+   window.fetch=async(url,opts)=>{
+     if(url==='/api/pc/agent/wireless' && JSON.parse(opts.body).action==='wifi'){
+       window.fetch=nativeFetch;
+       return Response.json({rows:[{bars:1},{bars:2},{bars:4}],percent:null});
+     }
+     return nativeFetch(url,opts);
+   };
+ });
+ await click('#wifiRefresh');
+ await page.waitForSelector('.wifiSample[data-tone=weak]');
+ assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wifiSample'),el=>el.querySelectorAll('.lit').length)),[1,2,4]);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-weak.png'});
+ await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+ await click('#wifiRefresh');
+ await page.waitForFunction(()=>document.querySelector('#wifiReading strong')?.textContent==='87%');
  assert.equal(await page.$eval('#btRows b',el=>el.textContent),'Loa thử <b>');
  await click('#btScan');
  await page.waitForSelector('#btScan[aria-pressed=true]');
@@ -99,7 +120,13 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('Wi-Fi, simulated Bluetooth scan, pairing and removal passed');
  await click('#morePC summary');
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-tools.png'});
+ await page.keyboard.press('Escape');
+ assert.equal(await page.$eval('#morePC',el=>el.open),false);
+ await click('#morePC summary');
  await click('[data-page=stats]');
+ assert.equal(await page.$eval('#morePC',el=>el.open),false);
+ assert.equal(await page.$eval('#morePC summary span',el=>el.textContent),'Tài nguyên');
  await page.waitForSelector('#stats',{visible:true});
  await click('[data-page=actions]');
  assert.equal(await page.$eval('#morePC',el=>el.open),false);

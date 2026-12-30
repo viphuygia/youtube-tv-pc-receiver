@@ -49,16 +49,13 @@ body { justify-content:flex-start; color-scheme:dark; }
 #level input { min-width:0; height:44px; background:transparent; }
 #volume-display { width:42px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; }
 #remoteTV > details { border-top:1px solid #242c3b; }
-#remoteTV > details > summary, #pc #morePC summary {
+#remoteTV > details > summary {
   display:flex; align-items:center; justify-content:space-between; min-height:48px;
   cursor:pointer; font-size:14px; font-weight:600; color:#c9d5e9;
 }
-#remoteTV summary::-webkit-details-marker, #morePC summary::-webkit-details-marker { display:none; }
-#remoteTV summary::after, #morePC summary::after { content:""; width:8px; height:8px; margin:0 6px; border:solid #96a8c5; border-width:0 2px 2px 0; transform:rotate(45deg); }
-#remoteTV details[open] > summary::after, #morePC[open] summary::after { transform:rotate(225deg); }
-#pc #morePC { grid-column:1/-1; padding:0; margin:0; background:none; }
-#pc #morePC summary { justify-content:center; gap:5px; min-height:44px; font-size:13px; color:#abbdd8; }
-#pc #morePC > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+#remoteTV summary::-webkit-details-marker { display:none; }
+#remoteTV summary::after { content:""; width:8px; height:8px; margin:0 6px; border:solid #96a8c5; border-width:0 2px 2px 0; transform:rotate(45deg); }
+#remoteTV details[open] > summary::after { transform:rotate(225deg); }
 #pc .task b { font-size:14px; font-weight:600; }
 #pc .task button:enabled:first-of-type { color:#e1ebff; background:#202c43; min-width:74px; }
 #pc #desktopAccess { color:#bbcef1; font-size:13px; }
@@ -66,9 +63,7 @@ body { justify-content:flex-start; color-scheme:dark; }
 #pc #sections > button { font-size:clamp(11px,3.05vw,13px); }
 #wireless { margin:12px 0 28px; }
 #wireless h3 { margin:14px 0; font-size:17px; color:white; font-weight:700; }
-#wifiReading { padding-bottom:16px; border-bottom:1px solid #293345; }
-#wifiReading meter { display:block; margin:4px 0; width:100%; height:16px; }
-#btState, #wifiReading strong { color:#85e1cd; }
+#btState { color:#85e1cd; }
 #btControls .line { gap:8px; }
 #pc #btControls .line > button { background:#1b273c; color:#dae7fb; border-radius:12px; flex:1; }
 #pc #btControls .line > button[aria-pressed=true] { background:#36445e; color:white; }
@@ -93,4 +88,69 @@ body { justify-content:flex-start; color-scheme:dark; }
   #directionPad { width:min(64vw,30svh); min-width:170px; margin:8px auto 12px; }
   #transport { margin:10px 0 6px; }
   #tabs { margin-top:6px; }
+}
+#pcHeading { display:flex; align-items:center; gap:6px; }
+#pcHeading h2 { flex:1; min-width:0; line-height:1.25; }
+#pcHeading h2.longName { font-size:16px; }
+#pc #health { margin:2px 0 14px; color:#aebed7; }
+#pcHeading svg, #wifiPanel svg {
+  width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.9;
+  stroke-linecap:round; stroke-linejoin:round; flex-shrink:0;
+}
+#pc #reload { width:44px; display:grid; place-items:center; color:#bdcce2; }
+#pc #morePC { position:relative; padding:0; margin:0; background:none; }
+#pc #morePC summary {
+  white-space:nowrap;
+  list-style:none; display:flex; align-items:center; gap:8px; padding:0 12px; min-height:44px;
+  border-radius:12px; background:#1b2436; color:#edf2fc; font-size:14px;
+}
+#morePC summary::-webkit-details-marker { display:none; }
+#morePC summary svg:last-child { width:15px; color:#bfcee3; }
+#pc #morePC[open] summary, #pc #morePC.selected summary { background:#30405c; }
+#morePC[open] summary svg:last-child { transform:rotate(180deg); }
+#morePC > div {
+  position:absolute; right:0; top:calc(100% + 6px); z-index:20; padding:5px; width:min(218px,82vw);
+  border:1px solid #38435a; border-radius:16px; background:#171e2c; box-shadow:0 16px 40px #0009;
+}
+#pc #morePC button {
+  display:flex; width:100%; align-items:center; gap:12px; padding:0 12px; min-height:48px;
+  color:#eff3fc; font-size:15px; font-weight:550; border-radius:10px;
+}
+#morePC button svg { color:#aebfda; }
+#morePC button svg:last-child { margin-left:auto; color:#ffa4b0; visibility:hidden; }
+#morePC button[aria-pressed=true] svg:last-child { visibility:visible; }
+#morePC button:is(:hover,:focus-visible,[aria-pressed=true]) { background:#29354b; }
+#wifiPanel {
+  margin:16px 0 6px; padding:5px 16px 16px; background:#121a29;
+  border:1px solid #26334a; border-radius:18px;
+}
+#pc #wifiPanel h3, #pc #wifiRefresh { display:flex; align-items:center; gap:7px; font-size:14px; margin:0; }
+#pc #wifiPanel h3 { color:#d6e0f2; font-weight:600; }
+#pc #wifiRefresh { font-size:13px; color:#b5c7e3; }
+#wifiRefresh svg { width:16px; }
+#wifiReading { min-height:40px; display:grid; align-items:center; gap:10px; }
+.wifiSample { --signal:#62e3bc; display:flex; align-items:baseline; gap:10px; }
+.wifiSample[data-tone=fair] { --signal:#ffcd7e; }
+.wifiSample[data-tone=weak] { --signal:#ff92a2; }
+#pc .wifiSample strong { font-size:clamp(29px,8.6vw,36px); line-height:1.18; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
+.wifiSample span { color:var(--signal); font-size:14px; font-weight:600; }
+.wifiBars { display:flex; gap:4px; height:32px; margin-left:auto; align-items:end; align-self:center; }
+.wifiBars i { width:7px; background:#39465e; border-radius:2px; height:20%; }
+.wifiBars i:nth-child(2) { height:40%; }
+.wifiBars i:nth-child(3) { height:60%; }
+.wifiBars i:nth-child(4) { height:80%; }
+.wifiBars i:nth-child(5) { height:100%; }
+.wifiBars i.lit { background:var(--signal); }
+@media(prefers-reduced-motion:no-preference){
+  #wifiRefresh:disabled svg { animation:measure-spin 1s linear infinite; }
+  @keyframes measure-spin { to { transform:rotate(360deg); } }
+}
+
+@media(max-width:355px){
+  #pc #morePC summary { gap:5px; padding:0 9px; font-size:13px; }
+  #morePC summary svg:first-child { display:none; }
+  #wifiPanel { padding-inline:12px; }
+  .wifiSample { gap:7px; }
+  .wifiBars { gap:3px; }
+  .wifiBars i { width:6px; }
 }

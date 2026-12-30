@@ -20,7 +20,8 @@ window.radioView=(()=>{
     const token=generation;
     const out=$('wifiReading');
     $('wifiRefresh').disabled=true;
-    out.textContent='Đang đo…';
+    out.setAttribute('aria-busy','true');
+    if(!out.childElementCount)out.textContent='Đang đo…';
     try{
       const data=await call('wireless',{action:'wifi'});
       if(token!==generation)return;
@@ -30,16 +31,27 @@ window.radioView=(()=>{
         const value=exact?data.percent:row.bars;
         if(!Number.isFinite(value)){out.append('Windows chưa báo mức sóng.');continue;}
         const max=exact?100:5;
-        const label=document.createElement('strong');
         const ratio=value/max;
-        label.textContent=value+(exact?'%':'/5 vạch')+' · '+(ratio>=.8?'Rất tốt':ratio>=.6?'Tốt':ratio>=.4?'Trung bình':'Yếu');
-        const meter=document.createElement('meter');
-        meter.max=max;meter.value=value;meter.low=max*.4;meter.high=max*.6;meter.optimum=max;
-        meter.setAttribute('aria-label','Tín hiệu Wi-Fi');
-        out.append(label,meter);
+        const reading=document.createElement('div');
+        reading.className='wifiSample';
+        reading.dataset.tone=ratio>=.6?'good':ratio>=.4?'fair':'weak';
+        const level=document.createElement('strong');
+        level.textContent=value+(exact?'%':'/5');
+        const quality=document.createElement('span');
+        quality.textContent=ratio>=.8?'Rất tốt':ratio>=.6?'Tốt':ratio>=.4?'Trung bình':'Yếu';
+        const bars=document.createElement('div');
+        bars.className='wifiBars';
+        bars.setAttribute('aria-hidden','true');
+        for(let i=0;i<5;i++){
+          const bar=document.createElement('i');
+          if(i<Math.ceil(ratio*5))bar.className='lit';
+          bars.append(bar);
+        }
+        reading.append(level,quality,bars);
+        out.append(reading);
       }
     }catch(e){if(token===generation)out.textContent=error(e);}
-    finally{if(token===generation)$('wifiRefresh').disabled=false;}
+    finally{if(token===generation){out.removeAttribute('aria-busy');$('wifiRefresh').disabled=false;}}
   }
   function render(result,scan){
     $('btState').textContent=({On:'Đang bật',Off:'Đang tắt',Disabled:'Bị vô hiệu hóa',Missing:'Không có bộ Bluetooth'})[result.state]||'';

@@ -70,6 +70,7 @@
     $('conn-text').className = 'text-amber-400';
     $('pc').querySelector('h2').textContent = 'Kết nối với TV PC';
     tasks = [];
+    $('morePC').hidden=true;
     $('workspace').hidden = true;
     $('pair').hidden = false;
     $('activity').replaceChildren();
@@ -165,6 +166,7 @@
     if (d.locked) { guard(); return {tasks:[],history:[],status:'Đã khóa'}; }
     if (window.pairNeeded) return location.reload();
     tasks = d.tasks;
+    $('morePC').hidden=false;
     $('workspace').hidden = false;
     $('pair').hidden = true;
     $('presetPanel').hidden=$('addTask').hidden=!d.canEdit;
@@ -180,7 +182,9 @@
     $('forget').hidden = d.local;
     $('count').textContent = d.count + ' thiết bị';
     const [name,...info]=d.status.split(' · ');
-    $('pc').querySelector('h2').textContent=name;
+    const heading=$('pcHeading').querySelector('h2');
+    heading.textContent=name;
+    heading.classList.toggle('longName',name.length>11);
     $('health').textContent = info.slice(0,2).join(' · ');
     if (!tasksOnly) window.agentView.start(api, d.local);
     $('tasks').replaceChildren(...tasks.map((t, i) => row(t, i, d.canEdit)));

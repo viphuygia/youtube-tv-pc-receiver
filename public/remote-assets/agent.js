@@ -1,6 +1,17 @@
 window.agentView = (() => {
   const $ = id => document.getElementById(id);
-  const tabs = [...document.querySelectorAll('#sections button')];
+  const tabs = [...document.querySelectorAll('#sections button, #morePC button')];
+  const tools=$('morePC');
+  const trigger=tools.querySelector('summary');
+  function closeTools(){
+    if(!tools.open)return;
+    if(tools.contains(document.activeElement))trigger.focus({preventScroll:true});
+    tools.open=false;
+  }
+  for(const event of ['click','focusin'])document.addEventListener(event,e=>{
+    if(!tools.contains(e.target))closeTools();
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTools();});
   const names = {install:'Cài đặt',upgrade:'Cập nhật',uninstall:'Gỡ cài đặt',patch:'Cài bản vá'};
   const fmt = (v, unit='', decimals=0) => Number.isFinite(v) ? v.toFixed(decimals) + unit : '—';
   const gb = n => fmt(n == null ? null : n / 2**30,' GiB',1);
@@ -595,7 +606,10 @@ window.agentView = (() => {
     window.screenView.stop();
     window.radioView.stop();
     page=next;
-    if(!$('morePC').querySelector('[data-page="'+page+'"]')) $('morePC').open=false;
+    closeTools();
+    const selected=Array.from(tools.querySelectorAll('button')).find(b=>b.dataset.page===page);
+    trigger.querySelector('span').textContent=selected?.textContent.trim()||'Công cụ';
+    tools.classList.toggle('selected',!!selected);
     for(const b of tabs) {
       const on=b.dataset.page===page;
       b.setAttribute('aria-pressed',String(on));
@@ -629,6 +643,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    closeTools();
     clearWindows();
     window.screenView.stop();
     window.radioView.stop();
