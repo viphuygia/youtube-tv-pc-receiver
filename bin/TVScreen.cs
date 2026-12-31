@@ -8,7 +8,7 @@ using System.Linq;
 using System.Web.Script.Serialization;
 
 // Interactive, one-frame request. Never switch desktops or write images to disk.
-static class TVScreen {
+static partial class TVScreen {
   sealed class Notice:Form {
     protected override bool ShowWithoutActivation { get {return true;} }
   }
@@ -53,6 +53,7 @@ static class TVScreen {
   [STAThread] static int Main(string[] args){
     try{
       try{SetProcessDpiAwarenessContext(new IntPtr(-4));}catch{SetProcessDPIAware();}
+      if(args.Length==1 && args[0]=="mouse")return PointerSession();
       if(args.Length==1 && args[0]=="list"){
         var rows=Screen.AllScreens.Select((s,i)=>new {key=Key(s),number=i+1,width=s.Bounds.Width,height=s.Bounds.Height,primary=s.Primary});
         Console.Write(new JavaScriptSerializer().Serialize(rows));

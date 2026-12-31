@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {pointerControl} from '../pointer.ts';
 import {scryptSync} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -236,6 +237,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   const key=fs.readFileSync(path.join(dir,'key.pem'));
   let cookie='', receiver, server, pending;
   const effects=[];
+  const pointerActions=[];
   const pause=async()=>{if(pending){pending.started.resolve();await pending.resume.promise;}};
   async function interrupt(route,body,interruptRequest) {
     pending={started:Promise.withResolvers(),resume:Promise.withResolvers()};
@@ -251,6 +253,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     const app=express();
     app.use(express.json());
     receiver=installPcActions(app,{config,status:()=>'',desktopAction:async action=>{effects.push(action);},
+      pointer:()=>({send:async cmd=>{pointerActions.push(cmd);return true;},stop:()=>pointerActions.push('stop')}),
       displays:{list:async()=>[{key:'hidden-screen',number:1,width:1920,height:1080,primary:true}],
         photo:async()=>{await pause();return Buffer.from([255,216,255,217]);}},
       radio:async(action,id)=>{
@@ -347,10 +350,20 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   await desktop('restart',{key:(await desktop('prepare')).key});
   await post('agent/settings-lock');
   assert.equal((await post('list')).locked,true);
+  const beginMouse=()=>post('agent/pointer',{op:'start',confirm:true});
+  assert.equal((await beginMouse()).status,403);
   for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera','agent/screens','agent/open-share','agent/snapshot'])
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);
+  const mouse=await beginMouse();
+  assert.ok(mouse.id);
+  assert.equal((await post('agent/pointer',{op:'move',id:mouse.id,x:5,y:6})).status,200);
+  assert.equal((await post('agent/pointer',{op:'move',id:mouse.id,x:9000,y:6})).status,409);
+  await post('agent/settings-lock');
+  assert.deepEqual(pointerActions,['start','move 5 6','stop']);
+  assert.equal((await unlock(pin)).status,200);
+  assert.equal((await post('agent/pointer',{op:'left',id:mouse.id})).status,409);
   assert.equal((await post('agent/desktop-status')).remaining,0);
   const getWindow=async()=>(await post('agent/windows')).list[0];
   const processGroup=async()=>(await post('agent/windows')).processesByApp[0];
@@ -460,4 +473,18 @@ test('Bluetooth tickets expire, bind to the current session and never accept raw
   await forget(second);
   await assert.rejects(forget(second));
   assert.deepEqual(changes,[['forget','test-11:22']]);
+});
+
+test('PC pointer expires after 60 seconds and rejects another device', async()=>{
+  const events=[];
+  const control=pointerControl(()=>({send:async cmd=>{events.push(cmd);return true;},stop:()=>events.push('stop')}));
+  const valid=()=>true;
+  const {id}=await control.run('phone',{op:'start',confirm:true},valid);
+  const now=Date.now;
+  try{
+    assert.ok((await control.run('other',{id,op:'left'},valid)).error);
+    Date.now=()=>now()+61000;
+    assert.ok((await control.run('phone',{id,op:'left'},valid)).error);
+    assert.deepEqual(events,['start','stop']);
+  }finally{Date.now=now;control.stop();}
 });

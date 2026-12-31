@@ -6,6 +6,7 @@
 #webPanel button { padding:0 10px; border-radius:12px; }
 #webPanel button:active { background:#34415a; }
 #webPanel[aria-busy] button { pointer-events:none; opacity:.65; }
+#webPanel[aria-busy] #pcMouse button { pointer-events:auto; opacity:1; }
 .webLine,.webInput,.webControls { display:flex; align-items:center; gap:6px; }
 .webLine { justify-content:space-between; }
 #webPanel .webLine button:last-child,#webPaste,#webSave,#webKeys button { color:#ffacb9; }
@@ -23,5 +24,15 @@
 .webControls { margin:14px 0; }
 .webControls button { background:#1a2335; flex:1; white-space:nowrap; }
 #webPanel summary { padding:12px 0; cursor:pointer; }
+#pcMouse { border-bottom:1px solid #283044; margin-bottom:14px; padding-bottom:12px; }
+#webPanel #mouseToggle { padding:0 18px; background:#26344e; }
+#webPanel #mouseToggle[aria-pressed=true] { background:#b91936; color:white; }
+#mouseNote { margin:8px 0; font-size:13px; color:#a8c5d8; }
+#mouseNote:empty { display:none; }
+#mousePad { display:grid; place-content:center; text-align:center; height:clamp(185px,32svh,320px); color:#afc4de; font-size:14px; line-height:1.75; border:1px solid #42617f; border-radius:18px; background:radial-gradient(#294669 1px,transparent 1px) 0 0/16px 16px,#0e1726; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+#mousePad:active { border-color:#54dbeb; }
+#pcMouse .webControls { margin:8px 0 0; }
+#webPanel [data-mouse] { padding:0 5px; }
+#webPanel [data-mouse=next] { color:#80e3f5; }
 #webPanel #webPad { display:block; width:100%; aspect-ratio:16/9; user-select:none; -webkit-user-select:none; touch-action:none; color:#b7c5de; border:1px solid #354059; background:radial-gradient(#35435d 1px,transparent 1px) 0 0/14px 14px,#101726; }
 @media(max-width:365px){ #webPanel button { font-size:12px; padding:0 6px; } #webPanel h2 { font-size:17px; } }

@@ -50,7 +50,9 @@ try{
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  let monitors=[];
+ const mouseActions=[];
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   pointer:()=>({send:async cmd=>{mouseActions.push(cmd);return true;},stop:()=>mouseActions.push('stop')}),
    displays:{list:async()=>monitors,photo:async(key,height)=>{
      runs.push(key);assert.equal(height,720);
      await new Promise(resolve=>setTimeout(resolve,1000));
@@ -147,6 +149,26 @@ try{
  await click('#webTab');
  const webReady=()=>page.waitForSelector('#webPanel:not([aria-busy]) #webOpen:enabled',{visible:true});
  await webReady();
+ page.once('dialog',d=>d.accept());
+ await click('#mouseToggle');
+ await page.waitForSelector('#mousePad',{visible:true});
+ const area=await page.$eval('#mousePad',e=>e.getBoundingClientRect().toJSON());
+ await page.mouse.move(area.left+40,area.top+40);
+ await page.mouse.down();
+ await page.mouse.move(area.left+70,area.top+60);
+ await page.mouse.up();
+ await page.touchscreen.tap(area.left+15,area.top+15);
+ for(const action of ['right','double','up','down','next'])await click('[data-mouse='+action+']');
+ await waitForMouse('next');
+ await click('#tvTab');
+ await waitForMouse('stop');
+ assert.deepEqual(mouseActions,['start','move 180 120','left','right','double','up','down','next','stop']);
+ async function waitForMouse(action){
+   for(let i=0;i<100&&!mouseActions.includes(action);i++)await new Promise(r=>setTimeout(r,50));
+   assert.ok(mouseActions.includes(action),JSON.stringify(mouseActions));
+ }
+ console.log('PC pointer without a browser page, clicks, scroll, next display and tab exit passed');
+ await click('#webTab');await webReady();
  await page.type('#webUrl','http://demo.test/');
  await click('#webSave');
  await click('#webOpen');

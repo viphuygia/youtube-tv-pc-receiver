@@ -12,6 +12,7 @@ import { displayPhotos, type DisplayPhotos } from './display-photos.ts';
 import { passkeys, type Passkey } from './passkey.ts';
 import {wireless,windowsRadio} from './wireless.ts';
 import { maintenance } from './maintenance.ts';
+import {pointerControl,windowsPointer} from './pointer.ts';
 
 const controls = ['mute','unMute','play','pause','setVolume'] as const;
 type Control = typeof controls[number];
@@ -36,6 +37,7 @@ type Options = {
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
   processes?:typeof applicationProcesses;
+  pointer?:typeof windowsPointer;
   radio?:typeof windowsRadio;
   tlsReady?:()=>boolean;
   cameraChanged?:()=>void;
@@ -94,6 +96,7 @@ export async function startTask(file: string, activity: Activity) {
 export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
   const panel=desktop(options.desktopAction);
+  const pointer=pointerControl(options.pointer||windowsPointer);
   const windows=options.windows||desktopWindows;
   const processes=options.processes||applicationProcesses;
   const appChoices=new Map<string,{until:number;items:Map<string,{app:string;keys:string[]}>}>();
@@ -144,6 +147,7 @@ export function installPcActions(app: Express, options: Options) {
     appChoices.clear();
     sessions.clear();
     photos.stop();
+    pointer.stop();
     panel.cancel();
     keys.reset();
     for (const owner of settingsSessions.keys()) {
@@ -273,6 +277,7 @@ export function installPcActions(app: Express, options: Options) {
         if (command==='settings-lock' && !local) {
           sessions.delete(owner);
           photos.stop(owner);
+          pointer.stop(owner);
           keys.reset(owner);
           panel.cancel(owner);
           settingsSessions.delete(owner);
@@ -284,6 +289,13 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if(command==='pointer'){
+          const allowed=()=>!local && req.secure && !!saved.maintenancePin?.protect && protectedSession(req) && writable();
+          if(!allowed())return fail(403,'Chuột PC cần remote HTTPS đã ghép đôi và mở khóa bằng PIN bảo vệ.');
+          const result=await pointer.run(owner,req.body,allowed);
+          if('error' in result)return fail(409,result.error);
+          return res.json(result);
+        }
         if(command==='web'){
           const allowed=()=>!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
           if(!allowed())return fail(403,'Dùng HTTPS và mở khóa bằng PIN bảo vệ để mở trang web.');

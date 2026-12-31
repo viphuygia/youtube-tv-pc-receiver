@@ -108,7 +108,102 @@ window.webView=(()=>{
     const rect=pad.getBoundingClientRect();
     request('tap',{x:(e.clientX-rect.left)/rect.width,y:(e.clientY-rect.top)/rect.height});
   };
+  const toggle=$('mouseToggle'),surface=$('mousePad');
+  const pointerNote=text=>$('mouseNote').textContent=text;
+  let mouse,gesture,starting=false;
+  let mouseEpoch=0;
+  function endMouse(message=''){
+    mouseEpoch++;
+    const old=mouse;
+    mouse=gesture=null;
+    if(old){
+      clearTimeout(old.idle);
+      clearInterval(old.poll);
+      old.send('agent/pointer',{op:'stop',id:old.id}).catch(()=>{});
+    }
+    toggle.setAttribute('aria-pressed','false');
+    toggle.textContent='Bật chuột';
+    $('mouseTools').hidden=true;
+    pointerNote(message);
+  }
+  function resetIdle(m){
+    clearTimeout(m.idle);
+    m.idle=setTimeout(()=>endMouse('Đã dừng sau 60 giây không dùng.'),60000);
+  }
+  toggle.onclick=async()=>{
+    if(mouse)return endMouse();
+    if(!client||starting||!confirm('Điều khiển chuột trên toàn bộ PC? Nhấn Esc trên PC hoặc Dừng chuột trên iPhone để kết thúc.'))return;
+    const send=client,token=mouseEpoch;
+    starting=toggle.disabled=true;
+    pointerNote('Đang bật chuột…');
+    try{
+      const {id}=await send('agent/pointer',{op:'start',confirm:true});
+      if(token!==mouseEpoch||document.hidden){
+        await send('agent/pointer',{op:'stop',id});return;
+      }
+      mouse={id,send,queue:[],pending:false};
+      mouse.poll=setInterval(async()=>{
+        if(mouse?.id!==id||mouse.pending)return;
+        try{await send('agent/pointer',{op:'status',id});}
+        catch{if(mouse?.id===id)endMouse('Phiên chuột đã dừng.');}
+      },3000);
+      resetIdle(mouse);
+      toggle.setAttribute('aria-pressed','true');
+      toggle.textContent='Dừng chuột';
+      $('mouseTools').hidden=false;
+      pointerNote('Đang điều khiển Windows · Esc để dừng');
+    }catch(e){if(token===mouseEpoch)pointerNote(e.message);}
+    finally{starting=toggle.disabled=false;}
+  };
+  async function pushMouse(op,x=0,y=0){
+    const m=mouse;
+    if(!m||document.hidden)return;
+    const last=m.queue.at(-1);
+    const bound=n=>Math.max(-1600,Math.min(1600,n));
+    if(op==='move'&&last?.op==='move'){
+      last.x=bound(last.x+x);last.y=bound(last.y+y);
+    }else if(m.queue.length<6){
+      m.queue.push(op==='move'?{op,x:bound(x),y:bound(y),at:performance.now()}:{op,at:performance.now()});
+    }
+    if(m.pending)return;
+    m.pending=true;
+    try{
+      while(mouse===m&&m.queue.length){
+        const {at,...event}=m.queue.shift();
+        if(performance.now()-at>500)continue;
+        resetIdle(m);
+        await m.send('agent/pointer',{id:m.id,...event});
+      }
+    }catch(e){if(mouse===m)endMouse(e.message);}
+    finally{m.pending=false;}
+  }
+  document.querySelectorAll('[data-mouse]').forEach(b=>b.onclick=()=>pushMouse(b.dataset.mouse));
+  surface.oncontextmenu=e=>e.preventDefault();
+  surface.onpointerdown=e=>{
+    if(!mouse||!e.isPrimary)return;
+    surface.setPointerCapture(e.pointerId);
+    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,start:performance.now()};
+  };
+  surface.onpointermove=e=>{
+    const g=gesture;
+    if(!g||g.id!==e.pointerId)return;
+    const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    const distance=Math.hypot(dx,dy);
+    if(!distance||(!g.moved&&distance<4))return;
+    g.moved=true;g.x=e.clientX;g.y=e.clientY;
+    const scale=Math.min(6,1.6+distance/3);
+    pushMouse('move',Math.round(dx*scale),Math.round(dy*scale));
+  };
+  surface.onpointerup=e=>{
+    if(gesture?.id!==e.pointerId)return;
+    if(!gesture.moved && performance.now()-gesture.start<450)pushMouse('left');
+    gesture=null;
+  };
+  surface.onpointercancel=()=>{gesture=null;};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)endMouse();});
+  window.addEventListener('pagehide',()=>endMouse());
   function stop(){
+    endMouse();
     generation++;client=null;busy=false;touch=null;
     $('webPanel').hidden=true;
     $('webUrl').value=$('webText').value='';

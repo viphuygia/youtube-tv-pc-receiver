@@ -110,7 +110,7 @@
 
   async function api(action, body = {},signal) {
     const response = await fetch('/api/pc/' + action, {
-      method: 'POST',signal,keepalive:action==='agent/settings-lock', headers: {
+      method: 'POST',signal,keepalive:action==='agent/settings-lock'||(action==='agent/pointer'&&body.op==='stop'), headers: {
         'Content-Type': 'application/json', 'X-TV-PC': '1'
       }, body: JSON.stringify(body)
     });
