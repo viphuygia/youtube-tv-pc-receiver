@@ -8,6 +8,7 @@
 
   function guard() {
     if (!$('guard').hidden) return;
+    window.webView.stop();
     window.agentView.stop();
     if (ws) ws.close();
     $('guard').hidden=false;
@@ -59,6 +60,7 @@
   }
 
   function lock() {
+    window.webView.stop();
     window.agentView.stop();
     $('guard').hidden=true;
     window.pairNeeded = true;
@@ -301,16 +303,20 @@
   });
   $('forget').onclick = () => attempt(async () => { await api('forget'); location.reload(); });
   $('reload').onclick = () => attempt(refresh);
-  function tab(pc) {
+  function tab(pc,web=false) {
     if (!pc) window.agentView.stop();
-    document.querySelector('main').hidden = pc;
+    if(web)window.webView.start(api);
+    else window.webView.stop();
+    document.querySelector('main').hidden = pc||web;
     $('pc').hidden = !pc;
-    $('tvTab').setAttribute('aria-pressed', String(!pc));
+    $('tvTab').setAttribute('aria-pressed', String(!pc&&!web));
+    $('webTab').setAttribute('aria-pressed', String(web));
     $('pcTab').setAttribute('aria-pressed', String(pc));
-    history.replaceState(null, '', location.pathname + (pc ? '#pc' : ''));
+    history.replaceState(null, '', location.pathname + (pc ? '#pc' : web?'#web':''));
     if (pc) attempt(refresh);
   }
   $('pcTab').onclick = () => tab(true);
+  $('webTab').onclick = () => tab(false,true);
   $('tvTab').onclick = () => tab(false);
   document.addEventListener('visibilitychange', () => {
     if(document.hidden && !$('lockNow').hidden && $('backgroundLock').checked){
@@ -324,6 +330,6 @@
     }).catch(()=>{});
   });
   const pairing = location.hash === '#pair';
-  tab(location.hash === '#pc' || pairing);
+  tab(location.hash === '#pc' || pairing,location.hash==='#web');
   if (pairing) $('devices').open = true;
 })();

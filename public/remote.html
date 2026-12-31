@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/remote-assets/screens.css">
   <script defer src="/remote-assets/screens.js"></script>
   <link rel="stylesheet" href="/remote-assets/compact.css">
+  <link rel="stylesheet" href="/remote-assets/web.css">
+  <script defer src="/remote-assets/web.js"></script>
   <script defer src="/remote-assets/panel.js"></script>
   <script defer src="/remote-assets/wireless.js"></script>
   <script defer src="/remote-assets/agent.js"></script>
@@ -79,8 +81,38 @@
   </section>
   <nav id="tabs" aria-label="Chế độ điều khiển">
     <button id="tvTab" aria-pressed="true">YouTube TV</button>
+    <button id="webTab" aria-pressed="false">Trình duyệt</button>
     <button id="pcTab" aria-pressed="false">Máy tính</button>
   </nav>
+  <section id="webPanel" hidden aria-label="Trình duyệt trên TV">
+    <div class="webLine"><h2>Mở trang trên TV</h2><button id="webRefresh">Tải danh sách</button></div>
+    <form id="webForm">
+      <div class="webInput">
+        <input id="webUrl" type="url" aria-label="Liên kết" placeholder="https://…" autocapitalize="none" autocorrect="off" autocomplete="off" required maxlength="4096">
+        <button id="webPaste" type="button">Dán</button>
+        <button id="webSave" type="button" aria-label="Lưu liên kết">☆</button>
+      </div>
+      <button class="webPrimary" id="webOpen">Mở toàn màn hình</button>
+    </form>
+    <p id="webNote" role="status"></p>
+    <div id="webSession" hidden>
+      <h3>Trang đang mở</h3>
+      <div id="webPages"></div>
+      <div class="webControls">
+        <button data-web="back">← Quay lại</button><button data-web="forward">Tiến tới →</button><button data-web="reload">↻ Tải lại</button>
+      </div>
+      <details id="webTools">
+        <summary>Bàn cảm ứng và bàn phím</summary>
+        <button id="webPad" aria-label="Chạm theo vị trí trên màn hình TV">Chạm để nhấp · Vuốt để cuộn</button>
+        <form id="webKeys" class="webInput">
+          <input id="webText" aria-label="Văn bản gửi tới trang" placeholder="Nhập vào ô đã chọn trên TV" maxlength="500" autocomplete="off" required>
+          <button>Gửi</button>
+        </form>
+        <div class="webControls"><button data-web="erase">⌫ Xóa</button><button data-web="enter">Enter ↵</button></div>
+      </details>
+    </div>
+    <div id="webSaved" hidden><h3>Đã lưu trên iPhone</h3><div id="webLinks"></div></div>
+  </section>
   <section id="pc" hidden>
     <div id="pcHeading">
       <h2>Máy tính</h2>
@@ -193,7 +225,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.14.3</h3>
+            <h3>Cập nhật TV PC · v1.15.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -535,7 +567,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.14.3 · Điều khiển qua Wi-Fi
+    TV PC v1.15.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

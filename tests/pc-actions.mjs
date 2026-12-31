@@ -131,6 +131,7 @@ test('PC registration, pairing, fixed tasks and revocation', async t => {
   assert.equal((await phone('agent/close-window',{id:'invalid'})).statusCode,403);
   assert.equal((await phone('agent/screens')).ready,false);
   assert.equal((await phone('agent/open-share')).statusCode,403);
+  assert.equal((await phone('agent/web',{op:'list'})).statusCode,403);
   assert.equal((await phone('agent/snapshot',{id:'missing',height:720})).statusCode,403);
   assert.equal((await phone('agent/passkey-create')).statusCode,403);
   assert.equal((await edit(otp)).statusCode,403);
@@ -347,6 +348,9 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await closeWindow(old.id)).status,409);
   assert.equal((await post('agent/screens')).ready,true);
   assert.equal((await post('agent/open-share',{url:'other'})).status,400);
+  assert.equal((await post('agent/settings-lock',{})).status,200);
+  assert.equal((await post('agent/web',{op:'list'})).status,403);
+  await recover();
   assert.equal((await post('agent/snapshot',{height:4000,id:'missing'})).status,400);
   assert.equal((await post('agent/snapshot',{height:720,id:'missing'})).status,409);
   async function relock(){

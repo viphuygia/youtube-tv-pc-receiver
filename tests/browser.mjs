@@ -1,5 +1,7 @@
 import {pressTvKey,tvKey,onTvPage} from '../tv-keys.ts';
 import puppeteer from 'puppeteer-core';
+import {createWebDisplay,webAddress} from '../web-display.ts';
+import http from 'node:http';
 import {installPcActions} from '../pc-actions.ts';
 import {installSetup} from '../iphone-setup.ts';
 import express from 'express';
@@ -12,11 +14,23 @@ import https from 'node:https';
 import assert from 'node:assert/strict';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tvpc-browser-'));
-let browser,server,page;
+let browser,server,page,fixture,display;
 try{
  const openssl=path.join(process.env.ProgramFiles||'','Git','usr','bin','openssl.exe');
  execFileSync(fs.existsSync(openssl)?openssl:'openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=tvpc.test','-addext','subjectAltName=DNS:tvpc.test','-keyout','key.pem','-out','cert.pem'],{cwd:dir,stdio:'ignore'});
  const app=express(),runs=[];
+ fixture=http.createServer((req,res)=>{
+   res.setHeader('Content-Type','text/html; charset=utf-8');
+   res.end('<body style="height:3000px;margin:0"><input autofocus style="width:100%;height:100px"><a href="/next">Next</a></body>');
+ }).listen(0,'127.0.0.1');
+ await once(fixture,'listening');
+ const webDisplay=createWebDisplay({
+   executable:()=>process.env.CHROME_PATH||path.join(process.env.ProgramFiles,'Google','Chrome','Application','chrome.exe'),
+   display:async()=>({x:0,y:0,width:1280,height:720}),restore:async()=>runs.push('restore'),
+   resolve:async host=>[{address:host==='blocked.test'?'127.0.0.1':'1.1.1.1'}],
+   launch:async opts=>display=await puppeteer.launch({...opts,headless:true,args:[...opts.args,'--no-proxy-server',
+     '--host-resolver-rules=MAP *.test 127.0.0.1:'+fixture.address().port]})
+ });
  app.use(express.json());
  let ready=false,standby=true;
  installSetup(app,{dir:path.join(dir,'setup'),port:8547,html:path.resolve('public/setup-iphone.html'),
@@ -28,6 +42,7 @@ try{
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
    openScreenPicker:async()=>{runs.push('share');},
+   webDisplay,
    radio:async(action,id)=>{
      if(action==='wifi')return {rows:[{bars:4}],percent:87};
      if(action==='list'||action==='scan')return {state:'On',rows:[{name:'Loa thử <b>',id:'private-12:34',paired:action==='list',canPair:true}]};
@@ -85,6 +100,58 @@ try{
  await page.reload();
  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
  if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
+ for(const url of ['file:///C:/test','javascript:void(0)','https://example.com@127.0.0.1','http://localhost','http://[::1]','http://0x7f000001','https://user:pass@demo.test','http://demo.test:8547'])
+   assert.equal(webAddress(url),undefined);
+ await click('#webTab');
+ const webReady=()=>page.waitForSelector('#webPanel:not([aria-busy]) #webOpen:enabled',{visible:true});
+ await webReady();
+ await page.type('#webUrl','http://demo.test/');
+ await click('#webSave');
+ await click('#webOpen');
+ await page.waitForSelector('#webPages [aria-pressed=true]',{visible:true});
+ assert.ok((await webDisplay('other',{op:'list'},()=>true)).error);
+ const first=(await display.pages())[0];
+ await click('[data-web=back]');await webReady();
+ assert.equal(first.url(),'http://demo.test/');
+ await click('#webTools summary');
+ await first.evaluate(()=>document.activeElement.blur());
+ await page.$eval('#webPad',el=>el.scrollIntoView({block:'center'}));
+ const pad=await page.$eval('#webPad',el=>el.getBoundingClientRect().toJSON());
+ await page.touchscreen.tap(pad.left+pad.width/2,pad.top+8);
+ await first.waitForFunction(()=>document.activeElement.tagName==='INPUT',{timeout:4000});
+ await page.mouse.move(pad.left+90,pad.top+130);
+ await page.mouse.down();
+ await page.mouse.move(pad.left+90,pad.top+50);
+ await page.mouse.up();
+ await first.waitForFunction(()=>scrollY>0,{timeout:4000});
+ await page.type('#webText','Xin chào');
+ await click('#webKeys button');
+ await webReady();
+ assert.equal(await first.$eval('input',e=>e.value),'Xin chào');
+ await first.click('a');
+ await click('[data-web=back]');await webReady();
+ assert.equal(first.url(),'http://demo.test/');
+ await click('[data-web=forward]');await webReady();
+ assert.equal(first.url(),'http://demo.test/next');
+ await click('[data-web=reload]');await webReady();
+ await page.type('#webUrl','http://second.test/');
+ await click('#webOpen');await webReady();
+ assert.equal(await page.$$eval('#webPages .webLine',els=>els.length),2);
+ await click('#webPages [aria-pressed=false]');await webReady();
+ assert.equal(await page.$eval('#webPages [aria-pressed=true]',e=>e.textContent),'demo.test');
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/web-panel.png',fullPage:true});
+ assert.equal(await post('agent/web',{op:'open',url:'http://blocked.test'}),400);
+ await click('#webPages .webLine button:last-child');await webReady();
+ await click('#webPages .webLine button:last-child');await webReady();
+ assert.equal(display.connected,false);
+ assert.equal(runs.pop(),'restore');
+ await click('#webLinks button:first-child');await webReady();
+ assert.equal(display.connected,true);
+ await click('#webPages .webLine button:last-child');await webReady();
+ assert.equal(runs.pop(),'restore');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await click('#pcTab');
+ console.log('Private browser launch, favorites, text, history, tab switching, closing and restoration passed');
  await click('[data-page=wireless]');
  await page.waitForSelector('#btRows button',{visible:true});
  await page.waitForSelector('#wifiReading strong');
@@ -443,5 +510,6 @@ try{
 } catch(e){
  if(page)console.log(await page.evaluate(()=>document.body.innerText.slice(0,1000)).catch(()=>''));throw e;
 } finally{
- await browser?.close();server?.close();fs.rmSync(dir,{recursive:true,force:true});
+ if(display?.connected)await display.close();
+ fixture?.close();await browser?.close();server?.close();fs.rmSync(dir,{recursive:true,force:true});
 }

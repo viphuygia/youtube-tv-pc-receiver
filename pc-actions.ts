@@ -30,6 +30,7 @@ type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
   openScreenPicker?:()=>Promise<void>;
+  webDisplay?:ReturnType<typeof import('./web-display.ts').createWebDisplay>;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
   radio?:typeof windowsRadio;
@@ -241,6 +242,15 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (['save-preferences','save-camera','startup','maintenance-pin','forget-others'].includes(command) && !canEdit(owner))
           return fail(403,'Nhập mã cài đặt từ TV để lưu thay đổi.');
+        if(command==='web'){
+          const allowed=()=>!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
+          if(!allowed())return fail(403,'Dùng HTTPS và mở khóa bằng PIN bảo vệ để mở trang web.');
+          if(!options.webDisplay)return fail(503,'Trình duyệt chưa sẵn sàng.');
+          const result=await options.webDisplay(owner,req.body,allowed);
+          if(!allowed())return fail(403,'Remote đã khóa.');
+          if('error' in result)return fail(400,result.error);
+          return res.json(result);
+        }
         if(command==='screens'||command==='snapshot'||command==='open-share'){
           const ready=!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
           if(command==='screens') return res.json({local,ready,sources:ready?sharing.list():[]});

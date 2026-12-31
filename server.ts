@@ -2,6 +2,7 @@ import express from 'express';
 import {onTvPage,pressTvKey,tvKey} from './tv-keys.ts';
 import { installSetup } from './iphone-setup.ts';
 import { installPcActions, startTask } from './pc-actions.ts';
+import {createWebDisplay} from './web-display.ts';
 import { startup } from './startup.ts';
 import http from 'http';
 import https from 'node:https';
@@ -81,6 +82,10 @@ const paired = installPcActions(app, {
   requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
   preferences: remotePreferences,
   openScreenPicker,
+  webDisplay:createWebDisplay({
+    executable:installedBrowser,display:getTargetDisplay,
+    restore:async()=>{if(!isStandby && await isKioskRunning())await moveKioskWindowToDisplay(await getTargetDisplay());}
+  }),
   update: remoteUpdate,
   control:(action,value)=>{
     if (!LEGACY_LOUNGE_ENABLED && cdpWs?.readyState!==WebSocket.OPEN) throw Error('TV chưa kết nối.');
