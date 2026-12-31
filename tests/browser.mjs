@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 import {createWebDisplay,webAddress} from '../web-display.ts';
 import http from 'node:http';
 import {installPcActions} from '../pc-actions.ts';
-import {installSetup} from '../iphone-setup.ts';
+import {installAppleIcons,installSetup} from '../iphone-setup.ts';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,6 +44,7 @@ try{
  installSetup(app,{dir:path.join(dir,'setup'),port:8547,html:path.resolve('public/setup-iphone.html'),
    local:req=>req.hostname==='127.0.0.1',ip:()=>'192.168.0.40',url:()=> 'https://192.168.0.40:8548/remote',
    ready:()=>ready,custom:false,start:async()=>{ready=true;}});
+ installAppleIcons(app,path.resolve('public/remote-assets'));
  app.use(express.static('public'));
  app.get('/remote',(_,res)=>res.sendFile(path.resolve('public/remote.html')));
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));

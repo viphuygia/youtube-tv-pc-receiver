@@ -1,6 +1,6 @@
 import express from 'express';
 import {onTvPage,pressTvKey,tvKey} from './tv-keys.ts';
-import { installSetup } from './iphone-setup.ts';
+import { installAppleIcons, installSetup } from './iphone-setup.ts';
 import { installPcActions, startTask } from './pc-actions.ts';
 import {createWebDisplay} from './web-display.ts';
 import { startup } from './startup.ts';
@@ -2618,6 +2618,7 @@ startCdpBridgePoller();
 // ==========================================
 
 // Dedicated Mobile Web Remote endpoint for iPhone
+installAppleIcons(app,path.join(__dirname,'public','remote-assets'));
 app.use('/remote-assets', express.static(path.join(__dirname, 'public', 'remote-assets'), { maxAge: 0 }));
 app.get('/remote-sw.js', (_req, res) => res.sendFile(path.join(__dirname, 'public/remote-assets/sw.js')));
 app.get('/api/remote-qr', requireLocalhost, async (_req, res) => {

@@ -8,6 +8,15 @@ import path from 'node:path';
 import type {Express,Request} from 'express';
 import QRCode from 'qrcode';
 
+// Safari may request a conventional site icon without a paired session.
+export function installAppleIcons(app:Express,assets:string){
+  app.get(['/apple-touch-icon.png','/apple-touch-icon-precomposed.png',
+    '/apple-touch-icon-180x180.png','/apple-touch-icon-180x180-precomposed.png'],(_req,res)=>{
+    res.type('png').set('Cache-Control','public, max-age=3600');
+    res.sendFile(path.join(assets,'tvpc-180.png'));
+  });
+}
+
 // Issue exactly one leaf. The non-exportable CA signing key is never persisted.
 export async function credentials(ip:string) {
   if(!isIPv4(ip)||!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip))

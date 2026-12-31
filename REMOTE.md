@@ -1,5 +1,11 @@
 # TV PC trên iPhone
 
+## TV PC 1.15.2 · Biểu tượng iPhone
+
+- Bổ sung các đường dẫn biểu tượng mặc định của Apple và tải trước logo khi mở remote.
+- Trong Safari, tải lại remote và chọn **Cài trên iPhone** để xem trước logo đỏ. Chọn **Chia sẻ → Thêm vào Màn hình chính** để tạo biểu tượng mới.
+- Giữ nguyên HTTPS, PIN và các thiết bị đã ghép đôi.
+
 ## TV PC 1.15.1 · Mở trang ngay trong cửa sổ YouTube TV
 
 - Cập nhật và khởi động lại TV PC để bật chế độ nhiều tab. Trên remote chọn **Trình duyệt → Dán → Mở toàn màn hình**. TV PC kiểm tra tab web và YouTube TV cùng cửa sổ trước khi tải liên kết.

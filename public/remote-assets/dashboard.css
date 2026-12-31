@@ -42,6 +42,7 @@ button:disabled { cursor:default; }
 #actionError:not(:empty) { margin-top:10px; font-size:14px; color:#ffd396; }
 #instructions { margin:auto; padding:22px; width:min(390px,92%); background:#141927; color:white; border-radius:22px; }
 #instructions::backdrop { background:#03050ac9; }
+#instructions img { border-radius:16px; margin:0 0 14px; }
 #instructions ol { padding-left:20px; list-style:decimal; }
 #instructions li { margin:12px 0; }
 #instructions p { font-size:14px; color:#bdc9dd; margin:18px 0; }

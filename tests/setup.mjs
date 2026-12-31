@@ -9,7 +9,7 @@ import {checkServerIdentity} from 'node:tls';
 import {once} from 'node:events';
 import {X509Certificate} from 'node:crypto';
 import express from 'express';
-import {installSetup} from '../iphone-setup.ts';
+import {installAppleIcons,installSetup} from '../iphone-setup.ts';
 import {installPcActions} from '../pc-actions.ts';
 
 test('local iPhone setup enables trusted TLS, preserves existing files and blocks HTTP control',async t=>{
@@ -24,6 +24,7 @@ test('local iPhone setup enables trusted TLS, preserves existing files and block
   const host='http://127.0.0.1:'+port;
   const ip='192.168.7.23';
   installPcActions(app,{config:path.join(dir,'app.json'),tlsReady:()=>ready});
+  installAppleIcons(app,path.resolve('public/remote-assets'));
   installSetup(app,{dir,port,html:path.resolve('public/setup-iphone.html'),ip:()=>ip,
     local:req=>req.hostname==='127.0.0.1',url:()=> 'https://'+ip+':8548/remote',
     ready:()=>ready,custom:false,start:async()=>{
@@ -50,6 +51,19 @@ test('local iPhone setup enables trusted TLS, preserves existing files and block
       checkServerIdentity:(_,cert)=>checkServerIdentity(ip,cert)},r=>{r.resume();resolve(r.statusCode);}).on('error',reject);
   });
   assert.equal(status,403);
+  for(const name of ['apple-touch-icon','apple-touch-icon-precomposed','apple-touch-icon-180x180','apple-touch-icon-180x180-precomposed']){
+    const {response,bytes}=await new Promise((resolve,reject)=>{
+      https.get({host:'127.0.0.1',headers:{Host:ip},port:secure.address().port,ca:root.toString(),path:'/'+name+'.png',
+        checkServerIdentity:(_,cert)=>checkServerIdentity(ip,cert)},response=>{
+          const chunks=[];
+          response.on('data',c=>chunks.push(c));
+          response.on('end',()=>resolve({response,bytes:Buffer.concat(chunks)}));
+        }).on('error',reject);
+    });
+    assert.equal(response.statusCode,200);
+    assert.equal(response.headers['content-type'],'image/png');
+    assert.deepEqual(bytes,fs.readFileSync('public/remote-assets/tvpc-180.png'));
+  }
   const http=await import('node:http');
   const blocked=await new Promise((resolve,reject)=>{
     const req=http.request(host+'/api/pc/pair',{method:'POST',headers:{Host:ip,Origin:'http://'+ip,

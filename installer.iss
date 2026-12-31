@@ -2,7 +2,7 @@
 ; Produces a standalone, single-file setup executable
 
 #define MyAppName "YouTube TV Receiver"
-#define MyAppVersion "1.15.1"
+#define MyAppVersion "1.15.2"
 #ifndef PackageDir
 #define PackageDir "build-staging"
 #endif
