@@ -250,6 +250,8 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     const app=express();
     app.use(express.json());
     receiver=installPcActions(app,{config,status:()=>'',desktopAction:async action=>{effects.push(action);},
+      displays:{list:async()=>[{key:'hidden-screen',number:1,width:1920,height:1080,primary:true}],
+        photo:async()=>{await pause();return Buffer.from([255,216,255,217]);}},
       radio:async(action,id)=>{
         if(action==='scan')return {state:'On',rows:[{name:'Speaker',paired:false,canPair:true,id:'secret-ID-12:34'}]};
         if(action==='pair'&&id==='secret-ID-12:34')return 'Paired';
@@ -358,6 +360,21 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
     assert.equal((await recover()).status,200);
   }
   await interrupt('agent/save-preferences',{defaultVolume:42},relock);
+  const screen=(await post('agent/screens')).sources[0];
+  assert.ok(screen.native);
+  assert.equal(screen.key,undefined);
+  const shot={native:true,id:screen.id,height:720};
+  assert.equal((await post('agent/snapshot',{...shot,id:'hidden-screen'})).status,409);
+  assert.equal((await post('agent/snapshot',{...shot,path:'extra'})).status,400);
+  await interrupt('agent/snapshot',shot,relock);
+  assert.equal((await post('agent/snapshot',shot)).status,409);
+  assert.equal((await post('agent/add-app',{id:'other',file:'other.exe'})).status,400);
+  const apps=(await post('agent/apps')).apps;
+  assert.ok(apps.every(a=>!a.file));
+  if(apps.length){
+    assert.equal((await post('agent/add-app',{id:apps[0].id})).status,200);
+    assert.equal((await post('agent/add-app',{id:apps[0].id})).status,400);
+  }
   await interrupt('run',{id:'wake'},relock);
   await interrupt('add',{},relock);
   await interrupt('list',{},relock);

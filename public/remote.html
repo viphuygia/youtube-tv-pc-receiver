@@ -187,8 +187,8 @@
             <button id="requestShare" class="primary" hidden>Mở chia sẻ trên PC</button>
             <button id="screenSettings" hidden>Mở cài đặt bảo mật</button>
             <small id="shotNote" role="status"></small>
-            <div id="shotView" hidden>
             <div id="sources"></div>
+            <div id="shotView" hidden>
             <div id="shotBox">
               <span id="shotEmpty">Chưa có ảnh</span>
               <img hidden id="shot" alt="Ảnh màn hình PC vừa chụp">
@@ -200,6 +200,7 @@
               <label>Tự làm mới<select id="shotEvery" disabled><option value="0">Tắt</option><option value="5">5 giây</option><option value="10">10 giây</option><option value="30">30 giây</option></select></label>
             </div>
             </details>
+            <button id="stopPhotos">Dừng xem và xóa ảnh</button>
             </div>
             <dialog id="shotDialog"><button id="closeShot">Đóng</button><img id="largeShot" alt="Ảnh phóng to"></dialog>
           </section>
@@ -229,7 +230,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.15.3</h3>
+            <h3>Cập nhật TV PC · v1.16.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -373,6 +374,11 @@
         </form>
       </details>
       <button id="addTask" hidden>+ Thêm tác vụ · Chọn tệp trên PC</button>
+      <details id="appCatalog" hidden>
+        <summary>+ Thêm ứng dụng Windows</summary>
+        <div id="appChoices"></div>
+        <small id="appNote" role="status"></small>
+      </details>
       <details id="consolePanel">
         <summary>Thao tác nhanh</summary>
         <div id="quickActions">
@@ -498,7 +504,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.15.3 · Điều khiển qua Wi-Fi
+    TV PC v1.16.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

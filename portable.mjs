@@ -13,6 +13,7 @@ fs.writeFileSync(path.join(root,'release.json'),JSON.stringify({version}));
 const copy=(from,to=from)=>fs.cpSync(from,path.join(root,to),{recursive:true});
 for (const file of ['dist','public','bin/TvWindowManager.exe','LICENSE','REMOTE.md','CAMERA.md']) copy(file);
 copy(process.execPath,'node.exe');
+copy('bin/TVScreen.exe');
 copy('YouTubeTV.exe');
 copy('SETUP-IPHONE.bat');
 copy('setup-iphone.cjs');

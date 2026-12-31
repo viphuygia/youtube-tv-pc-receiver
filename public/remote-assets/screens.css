@@ -9,9 +9,13 @@
 #windowRows .line div { min-width:0; }
 #windowRows .line button { padding:0 14px; background:#351b28; border-radius:10px; }
 #pc #snapshots h3 { margin:0; }
+#pc #appChoices { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0; }
+#pc #appChoices button { background:#202a3d; padding:8px; min-height:48px; border-radius:12px; overflow-wrap:anywhere; }
 #sources { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 12px; }
 #pc #sources button { padding:8px 13px; max-width:100%; background:#172133; color:#c2cfe6; border-radius:12px; }
 #pc #sources [aria-pressed=true] { background:#264944; color:#adffea; box-shadow:inset 0 0 0 1px #429980; }
+#pc #sources button { min-height:48px; flex:1 1 160px; }
+#pc #stopPhotos { width:100%; min-height:46px; margin-top:12px; background:#202a3d; border-radius:12px; color:#f4f6fd; }
 #shotBox { aspect-ratio:16/9; background:#0f1624; border:1px solid #29374b; border-radius:14px; display:grid; place-items:center; overflow:hidden; color:#96a7c1; touch-action:pan-y pinch-zoom; }
 #shot { width:100%; height:100%; object-fit:contain; min-height:0; cursor:zoom-in; }
 #pc #shotNote { display:block; color:#99dccf; margin:9px 0; }

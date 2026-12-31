@@ -49,7 +49,13 @@ try{
  app.get('/remote',(_,res)=>res.sendFile(path.resolve('public/remote.html')));
  app.post('/api/pc/agent/metrics',(_,res)=>res.json({gpu:[],total:100,free:45,at:Date.now(),cpu:4}));
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
+ let monitors=[];
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   displays:{list:async()=>monitors,photo:async(key,height)=>{
+     runs.push(key);assert.equal(height,720);
+     await new Promise(resolve=>setTimeout(resolve,1000));
+     return execFileSync('bin/TVScreen.exe',['demo']);
+   }},
    openScreenPicker:async()=>{runs.push('share');},
    webDisplay,
    radio:async(action,id)=>{
@@ -148,6 +154,7 @@ try{
  const pad=await page.$eval('#webPad',el=>el.getBoundingClientRect().toJSON());
  await page.touchscreen.tap(pad.left+pad.width/2,pad.top+8);
  await first.waitForFunction(()=>document.activeElement.tagName==='INPUT',{timeout:4000});
+ await webReady();
  await page.mouse.move(pad.left+90,pad.top+130);
  await page.mouse.down();
  await page.mouse.move(pad.left+90,pad.top+50);
@@ -513,10 +520,36 @@ try{
  assert.equal(await page.$eval('#shotOptions',el=>el.open),false);
  console.log('Share request, duplicate suppression and automatic first frame passed');
  await publisher.close();
+ monitors=[1,2].map(number=>({key:'screen'+number,number,width:1920,height:1080,primary:number===1}));
+ await click('[data-page=actions]');
+ assert.equal(await page.$eval('#addTask',e=>e.hidden),true);
+ if(process.platform==='win32'){
+   await click('#appCatalog summary');
+   await click('#appChoices button');
+   await page.waitForFunction(()=>document.querySelector('#tasks').textContent.includes('Máy tính bỏ túi'));
+ }
+ await click('[data-page=snapshots]');
+ await page.waitForFunction(()=>document.querySelector('#sources').textContent.includes('Màn hình 2'));
+ assert.equal(await page.$eval('#requestShare',e=>e.hidden),true);
+ assert.equal(await page.$eval('#shot',e=>e.hasAttribute('src')),false);
+ if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/screens-remote.png'});
+ await click('#sources button:last-child');
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1280);
+ assert.equal(runs.filter(x=>x==='share').length,1);
+ assert.equal(runs.at(-1),'screen2');
+ await click('#sources button:first-child');
+ await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===1280 && !document.querySelector('#takeShot').disabled);
+ assert.equal(runs.at(-1),'screen1');
+ await click('#stopPhotos');
+ assert.equal(await page.$eval('#shot',e=>e.hasAttribute('src')),false);
+ assert.equal(await page.$eval('#shotEvery',e=>e.value),'0');
+ console.log('Remote display choice and stop without opening the PC picker passed');
  console.log('Two synthetic displays, 720p/1080p, zoom, auto refresh, clear and stop passed');
  await click('[data-page=preferences]');
  await click('#devicePanel summary');
- await click('#saveKey');
+ await page.waitForSelector('#saveKey',{visible:true});
+ await page.focus('#saveKey');
+ await page.keyboard.press('Enter');
  await page.waitForSelector('#removeKey',{visible:true});
  await click('#lockNow');
  await click('#useKey');

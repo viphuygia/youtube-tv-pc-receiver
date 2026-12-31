@@ -35,7 +35,8 @@ window.screenView=(()=>{
     const token=++serial;
     const id=sources[index].id;
     $('takeShot').disabled=true;
-    note('Đang lấy ảnh từ PC…');
+    const native=sources[index].native===true;
+    note(native?'PC đang báo chụp ảnh. Bạn không cần bấm trên PC.':'Đang lấy ảnh từ PC…');
     const wait=lastId===id?1000-(performance.now()-lastAt):0;
     if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
     if(token!==serial||document.hidden)return;
@@ -43,7 +44,7 @@ window.screenView=(()=>{
     const controller=request=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),12000);
     try{
-      const frame=await call('snapshot',{id,height:Number($('shotSize').value)},controller.signal);
+      const frame=await call('snapshot',{id,height:Number($('shotSize').value),native},controller.signal);
       if(token!==serial || document.hidden)return;
       const img=new Image();
       img.src=frame.image;
@@ -61,7 +62,8 @@ window.screenView=(()=>{
       if(token!==serial)return;
       clear();$('shotEvery').value='0';
       $('takeShot').disabled=false;
-      if(e.status===409){
+      if(e.status===409 && !native){
+        if(sources.some(s=>s.native))return scan();
         try{
           const data=await call('screens');
           if(serial===token+1 && !data.sources.length)return scan();
@@ -73,6 +75,7 @@ window.screenView=(()=>{
   }
   function select(i){
     clear();index=i;
+    $('shotView').hidden=false;
     for(const [n,b] of [...$('sources').children].entries())b.setAttribute('aria-pressed',String(n===i));
     $('shotEvery').disabled=$('takeShot').disabled=false;
     capture();
@@ -109,16 +112,18 @@ window.screenView=(()=>{
         }
         return;
       }
-      $('scanSources').hidden=$('shotView').hidden=false;
+      $('scanSources').hidden=false;
       $('requestShare').hidden=true;
-      $('sources').hidden=sources.length===1;
+      $('sources').hidden=sources.length===1 && !sources[0].native;
       $('sources').replaceChildren(...sources.map((s,i)=>{
         const button=document.createElement('button');
         button.textContent=s.label;
         button.onclick=()=>select(i);
         return button;
       }));
-      select(0);
+      if(sources.some(s=>s.native)){
+        note('Chọn màn hình để chụp. PC sẽ hiện thông báo và nút Dừng.');
+      }else select(0);
     }catch(e){
       if(token!==serial)return;
       $('scanSources').hidden=false;
@@ -144,6 +149,14 @@ window.screenView=(()=>{
   };
   $('screenSettings').onclick=()=>document.querySelector('[data-page=preferences]').click();
   $('takeShot').onclick=capture;
+  $('stopPhotos').onclick=()=>{
+    clear();
+    $('shotEvery').value='0';
+    $('shotView').hidden=true;
+    $('sources').hidden=false;
+    for(const b of $('sources').children)b.setAttribute('aria-pressed','false');
+    note('Đã dừng xem. Chọn nguồn để chụp lại.');
+  };
   $('scanSources').onclick=scan;
   $('shotEvery').onchange=schedule;
   $('shotSize').onchange=()=>{if(sources.length)select(index);};

@@ -171,7 +171,9 @@
     $('morePC').hidden=false;
     $('workspace').hidden = false;
     $('pair').hidden = true;
-    $('presetPanel').hidden=$('addTask').hidden=!d.canEdit;
+    $('presetPanel').hidden=!d.canEdit;
+    $('addTask').hidden=!d.local;
+    $('appCatalog').hidden=!d.canEdit||!d.protected;
     $('manageTasks').hidden=d.canEdit;
     $('devices').hidden = !d.local;
     if (d.local && !$('pairQR').src) {
@@ -281,6 +283,28 @@
       } finally { submit.disabled=false; }
     });
   };
+  $('appCatalog').ontoggle=()=>attempt(async()=>{
+    $('appChoices').replaceChildren();
+    if(!$('appCatalog').open)return;
+    $('appNote').textContent='Đang đọc danh sách…';
+    try{
+      const {apps}=await api('agent/apps');
+      if(!$('appCatalog').open)return;
+      $('appNote').textContent=apps.length?'Chọn ứng dụng để thêm nút. Ứng dụng chưa chạy ngay.':'Đã thêm hết ứng dụng khả dụng.';
+      for(const app of apps){
+        const b=button('+ '+app.name,async()=>{
+          b.disabled=true;
+          try{
+            await api('agent/add-app',{id:app.id});
+            $('appCatalog').open=false;
+            await refresh();
+            $('notice').textContent='Đã thêm '+app.name+'.';
+          }finally{b.disabled=false;}
+        });
+        $('appChoices').append(b);
+      }
+    }catch(e){$('appNote').textContent=e.message;}
+  });
   $('addTask').onclick = () => attempt(async () => {
     $('notice').textContent = 'Chỉ chọn tệp bạn tin cậy trong cửa sổ Windows.';
     $('addTask').disabled=true;

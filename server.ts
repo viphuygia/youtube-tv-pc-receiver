@@ -3,6 +3,7 @@ import {onTvPage,pressTvKey,tvKey} from './tv-keys.ts';
 import { installAppleIcons, installSetup } from './iphone-setup.ts';
 import { installPcActions, startTask } from './pc-actions.ts';
 import {createWebDisplay} from './web-display.ts';
+import {windowsPhotos} from './display-photos.ts';
 import { startup } from './startup.ts';
 import http from 'http';
 import https from 'node:https';
@@ -82,6 +83,7 @@ const paired = installPcActions(app, {
   requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
   preferences: remotePreferences,
   openScreenPicker,
+  displays:process.platform==='win32'?windowsPhotos:undefined,
   webDisplay:createWebDisplay({
     connection:()=>cdpWs?.readyState===WebSocket.OPEN && tvPageActive
       ? {port:CDP_PORT,target:cdpTargetId} : undefined,

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
 import { desktop, desktopWindows, type DesktopAction } from './desktop.ts';
 import { installScreenShare } from './screen-share.ts';
+import { displayPhotos, type DisplayPhotos } from './display-photos.ts';
 import { passkeys, type Passkey } from './passkey.ts';
 import {wireless,windowsRadio} from './wireless.ts';
 import { maintenance } from './maintenance.ts';
@@ -30,6 +31,7 @@ type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
   config: string;
   openScreenPicker?:()=>Promise<void>;
+  displays?:DisplayPhotos;
   webDisplay?:ReturnType<typeof import('./web-display.ts').createWebDisplay>;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
@@ -111,6 +113,7 @@ export function installPcActions(app: Express, options: Options) {
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
   let nextPicker=0;
   const sharing=installScreenShare(app,()=>!!saved.maintenancePin?.protect);
+  const photos=displayPhotos(options.displays);
   const load = (): Config => ({ ...saved, devices: [...saved.devices], tasks: [...saved.tasks] });
   const fingerprint = (req: IncomingMessage) => {
     const token = req.headers.cookie?.match(/(?:^|;\s*)tvpc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -135,6 +138,7 @@ export function installPcActions(app: Express, options: Options) {
     manager.clear();
     choices.clear();
     sessions.clear();
+    photos.stop();
     panel.cancel();
     keys.reset();
     for (const owner of settingsSessions.keys()) {
@@ -217,6 +221,36 @@ export function installPcActions(app: Express, options: Options) {
         return fail(403,'Mở khóa bằng PIN bảo vệ trong Cài đặt.');
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
+        if(command==='apps'||command==='add-app'){
+          const allowed=()=>writable()&&(local||(!!saved.maintenancePin?.protect&&protectedSession(req)));
+          if(!allowed())return fail(403,'Cần HTTPS và PIN bảo vệ để thêm ứng dụng.');
+          const system=path.join(process.env.SystemRoot||'C:\\Windows','System32');
+          const settings=await options.settings();
+          if(!allowed())return expired();
+          // Never accept a path or arguments from a phone.
+          const seen=new Set(saved.tasks.map(t=>t.file.toLowerCase()));
+          const apps=[
+            ['wake','',settings.onWake||''],['hide','',settings.onZeroVolume||''],
+            ['calculator','Máy tính bỏ túi',path.join(system,'calc.exe')],
+            ['notepad','Notepad',path.join(system,'notepad.exe')],
+            ['taskmgr','Task Manager',path.join(system,'Taskmgr.exe')],
+            ['mixer','Bộ trộn âm lượng',path.join(system,'SndVol.exe')]
+          ].flatMap(([id,name,raw])=>{
+            const file=raw.replace(/^"([^"]+)"$/,'$1');
+            if(!/^[a-z]:\\[^"]+\.exe$/i.test(file)||seen.has(file.toLowerCase())||
+              !fs.statSync(file,{throwIfNoEntry:false})?.isFile())return [];
+            seen.add(file.toLowerCase());
+            return [{id,name:name||path.basename(file),file}];
+          });
+          if(command==='apps')return res.json({apps:apps.map(({id,name})=>({id,name}))});
+          const app=apps.find(a=>a.id===req.body.id);
+          if(!app||Object.keys(req.body).length!==1||saved.tasks.length>=100)
+            return fail(400,'Chọn một ứng dụng còn khả dụng trong danh sách.');
+          const fresh=load();
+          fresh.tasks.push({id:randomUUID(),file:app.file,name:app.name});
+          save(fresh,owner);
+          return res.json({ok:true});
+        }
         if (command==='settings-unlock' && !local) {
           if (scope!=='settings' || !code || Date.now()>=expires || attempts>=5)
             return fail(403,'Trên TV chọn Cài đặt → Mã cài đặt để lấy mã mới.');
@@ -232,6 +266,7 @@ export function installPcActions(app: Express, options: Options) {
         }
         if (command==='settings-lock' && !local) {
           sessions.delete(owner);
+          photos.stop(owner);
           keys.reset(owner);
           panel.cancel(owner);
           settingsSessions.delete(owner);
@@ -253,7 +288,21 @@ export function installPcActions(app: Express, options: Options) {
         }
         if(command==='screens'||command==='snapshot'||command==='open-share'){
           const ready=!!saved.maintenancePin?.protect && (local||protectedSession(req)) && writable();
-          if(command==='screens') return res.json({local,ready,sources:ready?sharing.list():[]});
+          const allowed=()=>!local && !!saved.maintenancePin?.protect && protectedSession(req) && writable();
+          if(command==='screens'){
+            const sources=ready?sharing.list():[];
+            if(ready && !local && options.displays){
+              try{
+                const monitors=await photos.list(owner,session!,allowed);
+                if(!allowed())return expired();
+                return res.json({local,ready,sources:[...sources,...monitors]});
+              }catch{
+                if(!allowed())return expired();
+                if(!sources.length)return fail(503,'Không đọc được màn hình Windows. Kiểm tra bản cài TV PC.');
+              }
+            }
+            return res.json({local,ready,sources});
+          }
           if(!ready)return fail(403,'Cần HTTPS và PIN bảo vệ để xem màn hình.');
           if(command==='open-share'){
             if(Object.keys(req.body).length)return fail(400,'Không nhận tham số mở cửa sổ.');
@@ -268,7 +317,17 @@ export function installPcActions(app: Express, options: Options) {
           }
           const {id,height}=req.body;
           if(typeof id!=='string'||![720,1080].includes(height))return fail(400,'Nguồn hoặc chất lượng không hợp lệ.');
-          const frame=await sharing.capture(id,height,res);
+          let frame:Buffer|undefined;
+          if(req.body.native===true){
+            if(!allowed())return expired();
+            if(Object.keys(req.body).length!==3)return fail(400,'Chỉ chọn màn hình từ danh sách.');
+            try{frame=await photos.capture(owner,session!,id,height,res,allowed);}
+            catch(e){
+              if(!allowed())return expired();
+              return fail(409,(e as Error).message);
+            }
+            if(!allowed())return expired();
+          }else frame=await sharing.capture(id,height,res);
           if(!writable()||!saved.maintenancePin?.protect)return expired();
           if(!frame)return fail(409,'Nguồn bận hoặc đã dừng. Hãy tải lại danh sách.');
           return res.json({image:'data:image/jpeg;base64,'+frame.toString('base64'),at:Date.now()});
