@@ -1,5 +1,9 @@
 # TV PC trên iPhone
 
+## TV PC 1.15.3 · Thu gọn remote YouTube TV
+
+Đã bỏ hai mục **Chiếu video từ liên kết** và **Chất lượng, phụ đề và đồng bộ** khỏi tab YouTube TV. Bạn vẫn có thể dán liên kết ở tab **Trình duyệt** và truyền video từ ứng dụng YouTube.
+
 ## TV PC 1.15.2 · Biểu tượng iPhone
 
 - Bổ sung các đường dẫn biểu tượng mặc định của Apple và tải trước logo khi mở remote.

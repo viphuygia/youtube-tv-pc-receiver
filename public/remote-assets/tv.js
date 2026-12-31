@@ -103,12 +103,6 @@ function connectWs() {
           updateStandbyUi(false);
           updatePlayingInfo(data.video);
         }
-        if (data.preferredQuality || data.action==='setQuality') {
-          const q=data.preferredQuality||data.value;
-          byId('quality-display').textContent=({highres:'4K',hd1080:'1080p',hd720:'720p',large:'480p',auto:'Auto'})[q]||q;
-        }
-        if (typeof data.subtitlesEnabled==='boolean' || data.action==='setSubtitles')
-          showSubtitles(data.subtitlesEnabled??data.enabled, data.subtitlesLang||data.lang||'vi');
         syncAudio(data);
       } catch {}
     };
@@ -148,27 +142,6 @@ function sendControl(action, value) {
   byId('actionError').textContent='';
   if(!byId('pc').hidden)byId('notice').textContent='';
   ws.send(JSON.stringify({ type:'control', action, value, offset:value }));
-  if (navigator.vibrate) navigator.vibrate(25);
-}
-
-function setQuality(q, label) {
-  const el = document.getElementById('quality-display');
-  if (el) el.textContent = label;
-  sendControl('setQuality', q);
-}
-
-function showSubtitles(enabled, lang) {
-  const el = document.getElementById('subtitles-display');
-  if (el) {
-    el.textContent = enabled ? ('Bật (' + lang.toUpperCase() + ')') : 'Đã tắt';
-    el.className = enabled ? 'font-mono text-emerald-400 font-bold text-[11px]' : 'font-mono text-red-400 font-bold text-[11px]';
-  }
-}
-function setSubtitles(enabled,lang) {
-  showSubtitles(enabled,lang);
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'control', action: 'setSubtitles', enabled, lang }));
-  }
   if (navigator.vibrate) navigator.vibrate(25);
 }
 
@@ -252,56 +225,6 @@ function toggleFullscreen() {
   sendControl('toggleFullscreen');
 }
 
-async function castVideo(videoId, title) {
-  errorBox.textContent='';
-  try {
-    const response=await fetch('/api/cast', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({videoId,title}), signal:AbortSignal.timeout(15000)
-    });
-    if (!response.ok || !(await response.json()).success) throw Error();
-    if (navigator.vibrate) navigator.vibrate(40);
-    return true;
-  } catch {
-    errorBox.textContent='PC chưa xác nhận phát video. Kiểm tra kết nối rồi thử lại.';
-    return false;
-  }
-}
-
-function extractVideoId(input) {
-  const match = input.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/)|youtu\.be\/|^)([\w-]{11})/);
-  return match ? match[1] : (input.length === 11 ? input : null);
-}
-
-async function castInputVideo() {
-  const input = document.getElementById('url-input').value.trim();
-  if (!input) return;
-
-  const vid = extractVideoId(input);
-  if (vid) {
-    if (await castVideo(vid, 'Cast từ iPhone Remote') && byId('url-input').value.trim()===input)
-      byId('url-input').value = '';
-  } else {
-    alert('Vui lòng dán link video YouTube hợp lệ hoặc ID 11 ký tự!');
-  }
-}
-
-async function pasteFromClipboard() {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (text) {
-      document.getElementById('url-input').value = text;
-      castInputVideo();
-    }
-  } catch {
-    const input = prompt('Dán link video YouTube vào đây:');
-    if (input) {
-      document.getElementById('url-input').value = input;
-      castInputVideo();
-    }
-  }
-}
-
 // Continuous status sync with PC (polling every 2s as backup for WebSocket)
 let syncing = false;
 async function syncStatus() {
@@ -364,9 +287,6 @@ function bind(key,handler,event='click') {
 }
 bind('installPWA', ()=>{ document.getElementById('instructions').showModal(); });
 bind('toggleFullscreen', ()=>{ toggleFullscreen(); });
-bind('pasteFromClipboard', ()=>{ pasteFromClipboard(); });
-bind('clearVideoUrl', ()=>{ document.getElementById('url-input').value = ''; });
-bind('castInputVideo', ()=>{ castInputVideo(); });
 bind('seekRelativeMinus30', ()=>{ sendControl('seekRelative', -30); });
 bind('seekRelativeMinus10', ()=>{ sendControl('seekRelative', -10); });
 bind('togglePlayPause', ()=>{ togglePlayPause(); });
@@ -403,16 +323,7 @@ for(const button of document.querySelectorAll('[data-tv-key]')){
 }
 window.addEventListener('blur',()=>stopRepeat());
 document.addEventListener('visibilitychange',()=>stopRepeat());
-bind('resync', ()=>{ sendControl('resync'); });
 bind('toggleStandby', ()=>{ toggleStandby(); });
-bind('setQualityhighres4K', ()=>{ setQuality('highres', '4K'); });
-bind('setQualityhd10801080p', ()=>{ setQuality('hd1080', '1080p'); });
-bind('setQualityhd720720p', ()=>{ setQuality('hd720', '720p'); });
-bind('setQualitylarge480p', ()=>{ setQuality('large', '480p'); });
-bind('setQualityautoAuto', ()=>{ setQuality('auto', 'Auto'); });
-bind('setSubtitlesfalsevi', ()=>{ setSubtitles(false, 'vi'); });
-bind('setSubtitlestruevi', ()=>{ setSubtitles(true, 'vi'); });
-bind('setSubtitlestrueen', ()=>{ setSubtitles(true, 'en'); });
 
 // Only send the reviewed text. The browser handles speech recognition.
 (()=>{

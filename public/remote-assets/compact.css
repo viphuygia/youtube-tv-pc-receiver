@@ -48,14 +48,6 @@ body { justify-content:flex-start; color-scheme:dark; }
 #mute-text { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 #level input { min-width:0; height:44px; background:transparent; }
 #volume-display { width:42px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; }
-#remoteTV > details { border-top:1px solid #242c3b; }
-#remoteTV > details > summary {
-  display:flex; align-items:center; justify-content:space-between; min-height:48px;
-  cursor:pointer; font-size:14px; font-weight:600; color:#c9d5e9;
-}
-#remoteTV summary::-webkit-details-marker { display:none; }
-#remoteTV summary::after { content:""; width:8px; height:8px; margin:0 6px; border:solid #96a8c5; border-width:0 2px 2px 0; transform:rotate(45deg); }
-#remoteTV details[open] > summary::after { transform:rotate(225deg); }
 #pc .task b { font-size:14px; font-weight:600; }
 #pc .task button:enabled:first-of-type { color:#e1ebff; background:#202c43; min-width:74px; }
 #pc #desktopAccess { color:#bbcef1; font-size:13px; }

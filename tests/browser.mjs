@@ -337,7 +337,7 @@ try{
  await page.evaluate(()=>{say('phục hồi');hearing.onend();});
  assert.equal(await page.$eval('#searchText',el=>el.value),'phục hồi');
  await page.evaluate(()=>{delete navigator.userAgent;delete window.speechSynthesis;});
- assert.equal(await page.evaluate(()=>/Video mẫu|Mã TV và hướng dẫn/.test(document.body.innerText)),false);
+ assert.equal(await page.evaluate(()=>/Video mẫu|Mã TV và hướng dẫn|Chiếu video từ liên kết|Chất lượng, phụ đề và đồng bộ/.test(document.body.innerText)),false);
  console.log('Repeated iPhone voice sessions, interim text, stale callbacks, cancellation and missing end recovery passed');
  standby=true;
  await page.evaluate(()=>updateStandbyUi(true));
