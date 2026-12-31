@@ -566,7 +566,7 @@ window.agentView = (() => {
     $('refreshWindows').disabled=false;
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearWindows();});
-  async function loadWindows(message=''){
+  async function loadWindows(message='',checkDialog=''){
     clearWindows();
     if(!live||page!=='openWindows'||document.hidden)return;
     const rev=windowRevision;
@@ -575,6 +575,9 @@ window.agentView = (() => {
     try{
       const {list}=await call('windows');
       if(rev!==windowRevision)return;
+      if(checkDialog)message=list.some(item=>item.dialog && item.title===checkDialog)
+        ?'Hộp lỗi vẫn còn. Hãy kiểm tra màn hình Windows. Không đóng cửa sổ camera.'
+        :'Không còn thấy hộp lỗi. Kiểm tra hình camera ở mục Màn hình.';
       $('windowNote').textContent=message||(list.length ? 'Hộp lỗi và cửa sổ ứng dụng được liệt kê riêng.' : 'Không thấy hộp lỗi hoặc cửa sổ có thể đóng.');
       for(const item of list){
         const row=document.createElement('div'),info=document.createElement('div');
@@ -582,7 +585,7 @@ window.agentView = (() => {
         row.className='line';
         title.textContent=item.title;
         const camera=/^(imou|ezviz|yoosee|smartpss)/i.test(item.app);
-        app.textContent=item.dialog ? (item.blocked?'Windows yêu cầu xử lý tại PC.':'Đóng hộp lỗi có thể kết thúc '+item.app+'.')
+        app.textContent=item.dialog ? (item.blocked?'Chưa xác minh được hộp lỗi hoặc nút OK. Thử tải lại.':'Đóng hộp lỗi có thể kết thúc '+item.app+'.')
           : (camera?'Ứng dụng camera · Đóng sẽ ngắt màn hình xem.':'Cửa sổ ứng dụng · '+item.app)+(item.minimized?' · Đang thu nhỏ':'');
         if(item.dialog)row.classList.add('errorWindow');
         button.textContent=item.dialog?'Đóng lỗi':'Đóng cửa sổ';
@@ -598,7 +601,7 @@ window.agentView = (() => {
             if(rev!==windowRevision)return;
             $('windowNote').textContent='Đã gửi yêu cầu đóng.';
             await new Promise(resolve=>setTimeout(resolve,600));
-            if(rev===windowRevision)await loadWindows('Đã gửi yêu cầu. Nếu cửa sổ còn mở, kiểm tra hộp thoại trên PC.');
+            if(rev===windowRevision)await loadWindows('Đã gửi yêu cầu. Nếu cửa sổ còn mở, kiểm tra hộp thoại trên PC.',item.dialog?item.title:'');
           }catch(e){if(rev===windowRevision){clearWindows();$('windowNote').textContent=error(e);}}
         };
         info.append(title,app);row.append(info);if(!item.blocked)row.append(button);$('windowRows').append(row);

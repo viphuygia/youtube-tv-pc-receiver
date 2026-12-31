@@ -278,7 +278,11 @@ public class TvWindowManager {
     } catch {}
   }
 
+  [DllImport("kernel32.dll")]
+  static extern bool ProcessIdToSessionId(uint pid,out uint session);
   [DllImport("user32.dll")]
+  static extern IntPtr GetDlgItem(IntPtr dialog,int id);
+  [DllImport("user32.dll",SetLastError=true)]
   static extern bool PostMessage(IntPtr h, uint message, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")]
   static extern IntPtr GetWindow(IntPtr h, uint relation);
@@ -289,7 +293,7 @@ public class TvWindowManager {
   // changed windows, recycled PIDs and receiver windows are skipped.
   static void DesktopWindows(List<IntPtr> receivers, string expected) {
     var rows = new List<object>();
-    bool sent = false;
+    bool sent = false, denied = false;
     int session = Process.GetCurrentProcess().SessionId;
     var errors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     var handles = new List<IntPtr>();
@@ -303,32 +307,43 @@ public class TvWindowManager {
       var text=new StringBuilder(1024);
       GetWindowText(h,text,text.Capacity);
       var match=System.Text.RegularExpressions.Regex.Match(text.ToString(),
-        @"^([^\/:*?""<>|]+).exe - (Application Error|Lỗi ứng dụng)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        @"^([^\\/:*?""<>|]+)\.exe - (Application Error|Lỗi ứng dụng)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
       if(!match.Success)continue;
       string app=match.Groups[1].Value;
       errors.Add(app);
       uint pid;
       uint thread=GetWindowThreadProcessId(h,out pid);
       string key=null;
-      try{
-        using(var p=Process.GetProcessById((int)pid)){
-          if(p.SessionId==session && !p.HasExited && IsWindowEnabled(h) && !receivers.Contains(h)){
-            string identity="error|"+h.ToInt64()+"|"+pid+"|"+thread+"|"+p.StartTime.ToUniversalTime().Ticks+"|"+text;
-            using(var digest=System.Security.Cryptography.SHA256.Create())
-              key=BitConverter.ToString(digest.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
-          }
-        }
-      }catch{}
+      // Windows can expose the dialog but restrict access to its host process.
+      // Bind to the dialog and its OK control on this desktop, without opening the process.
+      uint sid,buttonPid;
+      // Some single-button Windows message boxes use IDCANCEL for OK.
+      int control=GetDlgItem(h,1)!=IntPtr.Zero?1:2;
+      IntPtr ok=GetDlgItem(h,control);
+      var buttonClass=new StringBuilder(64);
+      if(thread!=0 && pid!=0 && ProcessIdToSessionId(pid,out sid) && sid==session &&
+         IsWindowEnabled(h) && !receivers.Contains(h) && ok!=IntPtr.Zero &&
+         IsWindowVisible(ok) && IsWindowEnabled(ok) &&
+         GetWindowThreadProcessId(ok,out buttonPid)==thread && buttonPid==pid &&
+         GetClassName(ok,buttonClass,buttonClass.Capacity)>0 && buttonClass.ToString()=="Button"){
+        string identity="error|"+h.ToInt64()+"|"+pid+"|"+thread+"|"+ok.ToInt64()+"|"+sid+"|"+text;
+        using(var digest=System.Security.Cryptography.SHA256.Create())
+          key=BitConverter.ToString(digest.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
+      }
       if(expected==null)rows.Add(new {key,app,title=text.ToString(),dialog=true,minimized=false});
       else if(key!=null && expected==key){
         uint now;
         var current=new StringBuilder(1024);
         GetWindowText(h,current,current.Capacity);
-        sent=GetWindowThreadProcessId(h,out now)==thread && now==pid && current.ToString()==text.ToString()
-          && PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+        if(GetWindowThreadProcessId(h,out now)==thread && now==pid && current.ToString()==text.ToString()
+           && GetDlgItem(h,control)==ok && IsWindowEnabled(h) && IsWindowVisible(h)){
+          sent=PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+          denied=!sent && Marshal.GetLastWin32Error()==5;
+        }
+        break;
       }
     }
-    if(!sent)EnumWindows((h, unused) => {
+    if(!sent && !denied)EnumWindows((h, unused) => {
       try {
         if (!IsWindowVisible(h) || !IsWindowEnabled(h) || receivers.Contains(h) ||
             GetWindow(h, 4) != IntPtr.Zero) return true;
@@ -367,7 +382,7 @@ public class TvWindowManager {
       return true;
     }, IntPtr.Zero);
     Console.OutputEncoding=new UTF8Encoding(false);
-    Console.WriteLine(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new { rows, sent }));
+    Console.WriteLine(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new { rows, sent, denied }));
   }
 
   public static void Main(string[] args) {

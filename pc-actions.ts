@@ -368,7 +368,8 @@ export function installPcActions(app: Express, options: Options) {
             if(!set||!choice||set.until<=Date.now()|| (choice.dialog ? req.body.confirmError!==true || Object.keys(req.body).length!==2 : Object.keys(req.body).length!==1))
               return fail(409,'Hãy tải lại danh sách rồi chọn cửa sổ.');
             set.items.delete(req.body.id);
-            const {sent}=await windows(choice.key);
+            const {sent,denied}=await windows(choice.key);
+            if(denied)return fail(409,'Windows từ chối đóng hộp lỗi. Dùng phiên điều khiển màn hình Windows để xử lý trực tiếp.');
             if(!sent)return fail(409,'Cửa sổ đã thay đổi hoặc Windows từ chối. Hãy tải lại.');
             return res.json({sent:true});
           }catch{return fail(503,'Không đọc được cửa sổ. Hãy cập nhật TV PC trên Windows.');}

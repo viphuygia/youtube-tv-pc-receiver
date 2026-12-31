@@ -259,6 +259,7 @@ try{
  await click('#windowRows button');
  await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Đã gửi'));
  assert.deepEqual(runs,['files','close-sample']);
+ await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Hộp lỗi vẫn còn'));
  standby=false;
  await click('#tvTab');
  await page.evaluate(()=>{
