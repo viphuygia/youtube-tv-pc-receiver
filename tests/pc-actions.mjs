@@ -257,7 +257,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
         if(action==='pair'&&id==='secret-ID-12:34')return 'Paired';
         throw Error('invalid');
       },
-      windows:async key=>({sent:key==='hidden-id',rows:[{key:'hidden-id',title:'Window A',app:'Sample'}]}),
+      windows:async key=>({sent:key==='hidden-id',rows:[{key:'hidden-id',title:'Window A',app:'Sample'},{key:'hidden-id',dialog:true,app:'Imou_en',title:'Imou_en.exe - Application Error'}]}),
       settings:async()=>{await pause();return {onWake:'configured'};},
       pick:async()=>{await pause();return {path:''};},
       automation:async()=>{effects.push('wake');return {success:true};},
@@ -338,6 +338,10 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await post('agent/desktop-status')).remaining,0);
   const getWindow=async()=>(await post('agent/windows')).list[0];
   const closeWindow=id=>post('agent/close-window',{id});
+  const popup=(await post('agent/windows')).list[1];
+  assert.equal(popup.dialog,true);
+  assert.equal((await closeWindow(popup.id)).status,409);
+  assert.equal((await post('agent/close-window',{id:popup.id,confirmError:true})).status,200);
   const item=await getWindow();
   assert.equal(item.key,undefined);
   assert.equal((await closeWindow('hidden-id')).status,409);

@@ -45,3 +45,8 @@
 #pc #shotOptions summary { color:#c6d4ea; font-size:14px; }
 #pc #shotOptions label { flex:1; }
 #publisher summary { cursor:pointer; padding:12px 0; }
+
+#windowRows .line div { overflow-wrap:anywhere; }
+#windowRows .line button { flex:none; min-height:44px; }
+#windowRows .errorWindow { color:#ffcf84; }
+#windowRows .errorWindow button { background:#483324; color:#ffdb9c; }

@@ -95,7 +95,7 @@ export function installPcActions(app: Express, options: Options) {
   const panel=desktop(options.desktopAction);
   const windows=options.windows||desktopWindows;
   const radio=wireless(options.radio);
-  const choices=new Map<string,{until:number;items:Map<string,string>}>();
+  const choices=new Map<string,{until:number;items:Map<string,{key:string;dialog:boolean}>}>();
   let listing=false;
   const keys=passkeys();
   const deviceId=(key:string)=>hash('device:'+key).slice(0,16);
@@ -354,21 +354,21 @@ export function installPcActions(app: Express, options: Options) {
             if(command==='windows'){
               const {rows}=await windows();
               if(!writable())return expired();
-              const items=new Map<string,string>();
-              const list=rows.slice(0,150).map(({key,app,title,minimized})=>{
+              const items=new Map<string,{key:string;dialog:boolean}>();
+              const list=rows.slice(0,150).map(({key,app,title,minimized,dialog=false})=>{
                 const id=randomUUID();
-                items.set(id,key);
-                return {id,app,title,minimized};
+                if(key)items.set(id,{key,dialog});
+                return {id,app,title,minimized,dialog,blocked:!key};
               });
               choices.set(owner,{until:Date.now()+60000,items});
               return res.json({list});
             }
             const set=choices.get(owner);
-            const key=set?.items.get(req.body.id);
-            if(!set||!key||set.until<=Date.now()||Object.keys(req.body).length!==1)
+            const choice=set?.items.get(req.body.id);
+            if(!set||!choice||set.until<=Date.now()|| (choice.dialog ? req.body.confirmError!==true || Object.keys(req.body).length!==2 : Object.keys(req.body).length!==1))
               return fail(409,'Hãy tải lại danh sách rồi chọn cửa sổ.');
             set.items.delete(req.body.id);
-            const {sent}=await windows(key);
+            const {sent}=await windows(choice.key);
             if(!sent)return fail(409,'Cửa sổ đã thay đổi hoặc Windows từ chối. Hãy tải lại.');
             return res.json({sent:true});
           }catch{return fail(503,'Không đọc được cửa sổ. Hãy cập nhật TV PC trên Windows.');}

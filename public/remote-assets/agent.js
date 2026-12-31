@@ -575,27 +575,33 @@ window.agentView = (() => {
     try{
       const {list}=await call('windows');
       if(rev!==windowRevision)return;
-      $('windowNote').textContent=message||list.length+' cửa sổ có thể đóng';
+      $('windowNote').textContent=message||(list.length ? 'Hộp lỗi và cửa sổ ứng dụng được liệt kê riêng.' : 'Không thấy hộp lỗi hoặc cửa sổ có thể đóng.');
       for(const item of list){
         const row=document.createElement('div'),info=document.createElement('div');
         const title=document.createElement('b'),app=document.createElement('small'),button=document.createElement('button');
         row.className='line';
         title.textContent=item.title;
-        app.textContent=item.app+(item.minimized?' · Đang thu nhỏ':'');
-        button.textContent='Đóng';
+        const camera=/^(imou|ezviz|yoosee|smartpss)/i.test(item.app);
+        app.textContent=item.dialog ? (item.blocked?'Windows yêu cầu xử lý tại PC.':'Đóng hộp lỗi có thể kết thúc '+item.app+'.')
+          : (camera?'Ứng dụng camera · Đóng sẽ ngắt màn hình xem.':'Cửa sổ ứng dụng · '+item.app)+(item.minimized?' · Đang thu nhỏ':'');
+        if(item.dialog)row.classList.add('errorWindow');
+        button.textContent=item.dialog?'Đóng lỗi':'Đóng cửa sổ';
         button.onclick=async()=>{
-          if(!confirm('Đóng cửa sổ '+item.app+' trên PC?\n\n'+item.title+'\n\nCác tab trong cửa sổ này cũng có thể đóng.'))return;
+          const question=item.dialog ? 'Đóng hộp lỗi này?\n\n'+item.title+'\n\nWindows có thể kết thúc chương trình. Nếu là camera, hình trực tiếp có thể dừng.'
+            : 'Đóng cửa sổ '+item.app+' trên PC?\n\n'+item.title+'\n\n'+(camera?'Bạn sẽ ngắt màn hình camera. Đây là cửa sổ chính, không phải hộp lỗi.':'Các tab trong cửa sổ này cũng có thể đóng.');
+          if(!confirm(question)||rev!==windowRevision)return;
+          if(!item.dialog && camera && !confirm('Xác nhận đóng ứng dụng camera '+item.app+'?'))return;
           for(const b of $('windowRows').querySelectorAll('button'))b.disabled=true;
           $('refreshWindows').disabled=true;
           try{
-            await call('close-window',{id:item.id});
+            await call('close-window',item.dialog?{id:item.id,confirmError:true}:{id:item.id});
             if(rev!==windowRevision)return;
             $('windowNote').textContent='Đã gửi yêu cầu đóng.';
             await new Promise(resolve=>setTimeout(resolve,600));
             if(rev===windowRevision)await loadWindows('Đã gửi yêu cầu. Nếu cửa sổ còn mở, kiểm tra hộp thoại trên PC.');
           }catch(e){if(rev===windowRevision){clearWindows();$('windowNote').textContent=error(e);}}
         };
-        info.append(title,app);row.append(info,button);$('windowRows').append(row);
+        info.append(title,app);row.append(info);if(!item.blocked)row.append(button);$('windowRows').append(row);
       }
     }catch(e){if(rev===windowRevision)$('windowNote').textContent=error(e);}
     finally{if(rev===windowRevision)$('refreshWindows').disabled=false;}

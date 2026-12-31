@@ -6,7 +6,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 
 export type DesktopAction='restart'|'files'|'processes';
-type WindowRow={key:string;app:string;title:string;minimized:boolean};
+type WindowRow={key:string|null;dialog?:boolean;app:string;title:string;minimized:boolean};
 export async function desktopWindows(key?:string):Promise<{rows:WindowRow[];sent:boolean}>{
   if(key!==undefined && !/^[A-F0-9]{64}$/.test(key))throw Error();
   const helper=fileURLToPath(new URL('./bin/TvWindowManager.exe',import.meta.url));

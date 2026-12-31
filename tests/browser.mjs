@@ -64,7 +64,7 @@ try{
      assert.equal(id,'private-12:34');
      return action==='pair'?'Paired':'Unpaired';
    },
-   windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Test',title:'Demo'}]};},
+   windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Imou_en',title:'Imou_en.exe - Application Error',dialog:true},{key:null,app:'Other',title:'Other.exe - Application Error',dialog:true}]};},
    status:()=>'PC test',desktopAction:async action=>{runs.push(action);},
    preferences:async changes=>({defaultVolume:changes?.defaultVolume??35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
  app.get('/api/status',(req,res)=>res.json({protected:receiver.protected(),locked:receiver.protected()&&!receiver.allowed(req),isStandby:standby}));
@@ -250,6 +250,11 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('390px dashboard: confirmed, cancelled, opened simulated Explorer');
  await click('[data-page=openWindows]');
+ await page.waitForSelector('#windowRows .errorWindow button');
+ assert.equal(await page.$$eval('#windowRows button',buttons=>buttons.map(b=>b.textContent).join()),'Đóng lỗi');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await click('#windowRows button');
+ assert.deepEqual(runs,['files']);
  page.once('dialog',dialog=>dialog.accept());
  await click('#windowRows button');
  await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Đã gửi'));

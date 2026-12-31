@@ -1,5 +1,9 @@
 # TV PC trên iPhone
 
+## TV PC 1.16.1 · Phân biệt hộp lỗi và cửa sổ camera
+
+Trong **Máy tính → Cửa sổ**, chọn **Tải lại**. Hộp thoại Windows dạng “Imou_en.exe - Application Error” được liệt kê trước cửa sổ ứng dụng. Khi phát hiện hộp lỗi, TV PC chặn đóng cửa sổ chính cùng tên. Windows có thể từ chối đóng hộp thoại được bảo vệ. Xác nhận hộp lỗi có thể kết thúc chương trình và ngắt hình camera.
+
 ## TV PC 1.16.0 · Chọn màn hình ngay trên iPhone
 
 1. Cập nhật và khởi động lại TV PC. Dùng remote HTTPS đã ghép đôi và mở khóa bằng PIN bảo vệ. Mở **Máy tính → Màn hình**, chạm màn hình cần xem. Windows phải đang mở khóa. TV có thể đang ẩn.

@@ -285,13 +285,50 @@ public class TvWindowManager {
   [DllImport("user32.dll")]
   static extern bool IsWindowEnabled(IntPtr h);
 
-  // Only normal top-level windows. Re-enumerate before posting WM_CLOSE so
+  // Allow only application crash dialogs alongside normal windows. Re-enumerate before posting WM_CLOSE so
   // changed windows, recycled PIDs and receiver windows are skipped.
   static void DesktopWindows(List<IntPtr> receivers, string expected) {
     var rows = new List<object>();
     bool sent = false;
     int session = Process.GetCurrentProcess().SessionId;
-    EnumWindows((h, unused) => {
+    var errors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var handles = new List<IntPtr>();
+    EnumWindows((h, unused)=>{handles.Add(h);return true;},IntPtr.Zero);
+    // Inspect dialogs first, even if the main window precedes them in Z order.
+    foreach(var h in handles){
+      if(!IsWindowVisible(h))continue;
+      var name=new StringBuilder(256);
+      GetClassName(h,name,name.Capacity);
+      if(name.ToString()!="#32770")continue;
+      var text=new StringBuilder(1024);
+      GetWindowText(h,text,text.Capacity);
+      var match=System.Text.RegularExpressions.Regex.Match(text.ToString(),
+        @"^([^\/:*?""<>|]+).exe - (Application Error|Lỗi ứng dụng)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+      if(!match.Success)continue;
+      string app=match.Groups[1].Value;
+      errors.Add(app);
+      uint pid;
+      uint thread=GetWindowThreadProcessId(h,out pid);
+      string key=null;
+      try{
+        using(var p=Process.GetProcessById((int)pid)){
+          if(p.SessionId==session && !p.HasExited && IsWindowEnabled(h) && !receivers.Contains(h)){
+            string identity="error|"+h.ToInt64()+"|"+pid+"|"+thread+"|"+p.StartTime.ToUniversalTime().Ticks+"|"+text;
+            using(var digest=System.Security.Cryptography.SHA256.Create())
+              key=BitConverter.ToString(digest.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
+          }
+        }
+      }catch{}
+      if(expected==null)rows.Add(new {key,app,title=text.ToString(),dialog=true,minimized=false});
+      else if(key!=null && expected==key){
+        uint now;
+        var current=new StringBuilder(1024);
+        GetWindowText(h,current,current.Capacity);
+        sent=GetWindowThreadProcessId(h,out now)==thread && now==pid && current.ToString()==text.ToString()
+          && PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+      }
+    }
+    if(!sent)EnumWindows((h, unused) => {
       try {
         if (!IsWindowVisible(h) || !IsWindowEnabled(h) || receivers.Contains(h) ||
             GetWindow(h, 4) != IntPtr.Zero) return true;
@@ -307,6 +344,7 @@ public class TvWindowManager {
         using (var p=Process.GetProcessById((int)pid)) {
           if (p.SessionId!=session || p.HasExited) return true;
           string app=p.ProcessName;
+          if(errors.Contains(app))return true;
           switch (app.ToLowerInvariant()) {
             case "explorer": if (kind!="CabinetWClass") return true; break;
             case "taskmgr": case "securityhealthsystray": case "sechealthui": case "winlogon":
