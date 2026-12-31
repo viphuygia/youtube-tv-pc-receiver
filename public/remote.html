@@ -178,9 +178,12 @@
         </section>
           <section id="openWindows" hidden>
             <div class="line"><h3>Cửa sổ Windows</h3><button id="refreshWindows">Tải lại</button></div>
-            <small>Chỉ chọn “Đóng lỗi” khi thấy đúng tên hộp lỗi. Nếu chỉ thấy ứng dụng camera, hãy tải lại.</small>
+            <small>Thử đóng hộp lỗi trước. Buộc dừng sẽ tắt ứng dụng ngay, kể cả khi không có cửa sổ.</small>
             <p id="windowNote" role="status"></p>
             <div id="windowRows"></div>
+            <h3>Tiến trình ứng dụng</h3>
+            <div id="processRows"></div>
+            <small id="processNote"></small>
           </section>
           <section id="snapshots" hidden>
             <div class="line"><h3>Màn hình PC</h3><button id="scanSources">Tải lại</button></div>
@@ -230,7 +233,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.16.3</h3>
+            <h3>Cập nhật TV PC · v1.17.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -504,7 +507,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.16.3 · Điều khiển qua Wi-Fi
+    TV PC v1.17.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

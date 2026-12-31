@@ -573,6 +573,8 @@ window.agentView = (() => {
   function clearWindows(){
     windowRevision++;
     $('windowRows').replaceChildren();
+    $('processRows').replaceChildren();
+    $('processNote').textContent='';
     $('windowNote').textContent='';
     $('refreshWindows').disabled=false;
   }
@@ -584,7 +586,7 @@ window.agentView = (() => {
     $('refreshWindows').disabled=true;
     $('windowNote').textContent='Đang đọc danh sách…';
     try{
-      const {list}=await call('windows');
+      const {list,processesByApp=[],processStatus}=await call('windows');
       if(rev!==windowRevision)return;
       if(checkDialog)message=list.some(item=>item.dialog && item.title===checkDialog)
         ?'Hộp lỗi vẫn còn. Hãy kiểm tra màn hình Windows. Không đóng cửa sổ camera.'
@@ -596,7 +598,7 @@ window.agentView = (() => {
         row.className='line';
         title.textContent=item.title;
         const camera=/^(imou|ezviz|yoosee|smartpss)/i.test(item.app);
-        app.textContent=item.dialog ? (item.blocked?'Chưa xác minh được hộp lỗi hoặc nút OK. Thử tải lại.':'Đóng hộp lỗi có thể kết thúc '+item.app+'.')
+        app.textContent=item.dialog ? (item.blocked?'Không thể đóng trực tiếp. Kiểm tra tiến trình bên dưới.':'Đóng hộp lỗi có thể kết thúc '+item.app+'.')
           : (camera?'Ứng dụng camera · Đóng sẽ ngắt màn hình xem.':'Cửa sổ ứng dụng · '+item.app)+(item.minimized?' · Đang thu nhỏ':'');
         if(item.dialog)row.classList.add('errorWindow');
         button.textContent=item.dialog?'Đóng lỗi':'Đóng cửa sổ';
@@ -605,7 +607,7 @@ window.agentView = (() => {
             : 'Đóng cửa sổ '+item.app+' trên PC?\n\n'+item.title+'\n\n'+(camera?'Bạn sẽ ngắt màn hình camera. Đây là cửa sổ chính, không phải hộp lỗi.':'Các tab trong cửa sổ này cũng có thể đóng.');
           if(!confirm(question)||rev!==windowRevision)return;
           if(!item.dialog && camera && !confirm('Xác nhận đóng ứng dụng camera '+item.app+'?'))return;
-          for(const b of $('windowRows').querySelectorAll('button'))b.disabled=true;
+          for(const b of $('openWindows').querySelectorAll('button'))b.disabled=true;
           $('refreshWindows').disabled=true;
           try{
             await call('close-window',item.dialog?{id:item.id,confirmError:true}:{id:item.id});
@@ -613,9 +615,42 @@ window.agentView = (() => {
             $('windowNote').textContent='Đã gửi yêu cầu đóng.';
             await new Promise(resolve=>setTimeout(resolve,600));
             if(rev===windowRevision)await loadWindows('Đã gửi yêu cầu. Nếu cửa sổ còn mở, kiểm tra hộp thoại trên PC.',item.dialog?item.title:'');
-          }catch(e){if(rev===windowRevision){clearWindows();$('windowNote').textContent=error(e);}}
+          }catch(e){if(rev===windowRevision)await loadWindows(error(e));}
         };
         info.append(title,app);row.append(info);if(!item.blocked)row.append(button);$('windowRows').append(row);
+      }
+      $('processNote').textContent=processStatus==='locked'?'Dùng remote HTTPS đã mở khóa bằng PIN bảo vệ.':
+        processStatus!=='ready'?'Không đọc được tiến trình. Hãy cập nhật TV PC.':
+        processesByApp.length?'Chỉ hiện ứng dụng được hỗ trợ trong phiên Windows của bạn.':
+        'Không thấy tiến trình được hỗ trợ. Ứng dụng có thể đã thoát hoặc chạy với quyền khác.';
+      for(const {app,entries,all,camera} of processesByApp.sort((a,b)=>Number(b.camera)-Number(a.camera))){
+        const group=document.createElement('section');
+        const label=document.createElement('b');
+        label.textContent=app+'.exe';
+        group.append(label);
+        const add=(id,pids,batch)=>{
+          const row=document.createElement('div'),info=document.createElement('span'),button=document.createElement('button');
+          row.className='line';
+          info.textContent=batch?pids.length+' tiến trình':'PID '+pids[0];
+          button.textContent=batch?'Dừng tất cả':'Buộc dừng';
+          button.onclick=async()=>{
+            const warning=camera?'Hình trực tiếp và ghi hình trên PC có thể dừng.':'Dữ liệu chưa lưu có thể mất.';
+            if(!confirm('Buộc dừng '+pids.length+' tiến trình '+app+'.exe?\nPID '+pids.join(', ')+'\n\n'+warning))return;
+            if((camera||batch)&&!confirm('Xác nhận tắt ngay '+app+'.exe ('+pids.length+' tiến trình)?'))return;
+            if(rev!==windowRevision||document.hidden)return;
+            for(const b of $('openWindows').querySelectorAll('button'))b.disabled=true;
+            $('windowNote').textContent='Đang dừng '+app+'…';
+            try{
+              const {ended,total}=await call('end-app',{id,count:pids.length,confirm:true});
+              if(rev===windowRevision)await loadWindows('Đã dừng '+ended+'/'+total+' tiến trình '+app+'.'+
+                (ended<total?' Tiến trình có thể đã đổi hoặc Windows từ chối.':''));
+            }catch(e){if(rev===windowRevision)await loadWindows(error(e));}
+          };
+          row.append(info,button);group.append(row);
+        };
+        if(all)add(all,entries.map(e=>e.pid),true);
+        for(const entry of entries)add(entry.id,[entry.pid],false);
+        $('processRows').append(group);
       }
     }catch(e){if(rev===windowRevision)$('windowNote').textContent=error(e);}
     finally{if(rev===windowRevision)$('refreshWindows').disabled=false;}

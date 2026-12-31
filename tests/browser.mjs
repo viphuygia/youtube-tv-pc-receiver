@@ -64,6 +64,10 @@ try{
      assert.equal(id,'private-12:34');
      return action==='pair'?'Paired':'Unpaired';
    },
+   processes:async keys=>{
+     if(keys)runs.push('end-'+keys.length);
+     return {ended:keys?.length||0,rows:[123,456].map(pid=>({app:'Imou_en',key:'sample'+pid,pid,camera:true}))};
+   },
    windows:async key=>{if(key)runs.push('close-sample');return {sent:!!key,rows:key?[]:[{key:'sample',app:'Imou_en',title:'Imou_en.exe - Application Error',dialog:true},{key:null,app:'Other',title:'Other.exe - Application Error',dialog:true}]};},
    status:()=>'PC test',desktopAction:async action=>{runs.push(action);},
    preferences:async changes=>({defaultVolume:changes?.defaultVolume??35,displays:[],taskOptions:[],startup:'off',name:'TV'})});
@@ -274,6 +278,15 @@ try{
  await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Đã gửi'));
  assert.deepEqual(runs,['files','close-sample']);
  await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('Hộp lỗi vẫn còn'));
+ assert.equal(await page.$$eval('#processRows button',bs=>bs.length),3);
+ page.once('dialog',d=>d.dismiss());
+ await click('#processRows button');
+ assert.equal(runs.at(-1),'close-sample');
+ page.once('dialog',d=>{page.once('dialog',next=>next.accept());return d.accept();});
+ await click('#processRows button');
+ await page.waitForFunction(()=>document.querySelector('#windowNote').textContent.includes('2/2'));
+ assert.equal(runs.at(-1),'end-2');
+ console.log('Process group, cancel, confirmation and refresh passed');
  standby=false;
  await click('#tvTab');
  await page.evaluate(()=>{

@@ -5,6 +5,9 @@
 #tvNavigation button { flex:1; background:#182238; color:#e3ebfa; font-weight:600; min-height:46px; font-size:13px; border-radius:12px; }
 #tvNavigation button:first-child { flex:1.32; }
 #openWindows .line h3 { margin:0; }
+#processRows section { padding:14px; margin-bottom:12px; background:#121b2b; border-radius:14px; }
+#processRows .line { margin-top:10px; color:#c6d3e5; font-variant-numeric:tabular-nums; }
+#processRows button { min-height:44px; padding:0 14px; color:#ffb2bf; background:#391d2a; border-radius:10px; }
 #windowRows .line { padding:12px 0; border-top:1px solid #2b374c; }
 #windowRows .line div { min-width:0; }
 #windowRows .line button { padding:0 14px; background:#351b28; border-radius:10px; }

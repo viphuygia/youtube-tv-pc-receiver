@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
-import { desktop, desktopWindows, type DesktopAction } from './desktop.ts';
+import { desktop, desktopWindows, applicationProcesses, type DesktopAction } from './desktop.ts';
 import { installScreenShare } from './screen-share.ts';
 import { displayPhotos, type DisplayPhotos } from './display-photos.ts';
 import { passkeys, type Passkey } from './passkey.ts';
@@ -35,6 +35,7 @@ type Options = {
   webDisplay?:ReturnType<typeof import('./web-display.ts').createWebDisplay>;
   desktopAction?:(action:DesktopAction)=>Promise<void>;
   windows?:typeof desktopWindows;
+  processes?:typeof applicationProcesses;
   radio?:typeof windowsRadio;
   tlsReady?:()=>boolean;
   cameraChanged?:()=>void;
@@ -94,6 +95,8 @@ export function installPcActions(app: Express, options: Options) {
   const manager = maintenance();
   const panel=desktop(options.desktopAction);
   const windows=options.windows||desktopWindows;
+  const processes=options.processes||applicationProcesses;
+  const appChoices=new Map<string,{until:number;items:Map<string,{app:string;keys:string[]}>}>();
   const radio=wireless(options.radio);
   const choices=new Map<string,{until:number;items:Map<string,{key:string;dialog:boolean}>}>();
   let listing=false;
@@ -108,7 +111,8 @@ export function installPcActions(app: Express, options: Options) {
   const taskName = (t:Task)=>t.name || path.basename(t.file);
   let maintenanceCode = '', maintenanceDeadline = 0, guesses = 0;
   let code = '', expires = 0, attempts = 0, busy = false, lastRun = 0;
-  const history: Activity[] = [];
+  // Process stops have a result but no task output stream.
+  const history: Array<Activity | Omit<Activity,'output'>> = [];
   let saved: Config = fs.existsSync(options.config)
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
   let nextPicker=0;
@@ -137,6 +141,7 @@ export function installPcActions(app: Express, options: Options) {
     persist(config);
     manager.clear();
     choices.clear();
+    appChoices.clear();
     sessions.clear();
     photos.stop();
     panel.cancel();
@@ -273,6 +278,7 @@ export function installPcActions(app: Express, options: Options) {
           settingsSessions.delete(owner);
           manager.lock(owner);
           choices.delete(owner);
+          appChoices.delete(owner);
           options.onChange?.();
           return res.json({ok:true,locked:!!saved.maintenancePin?.protect});
         }
@@ -347,14 +353,49 @@ export function installPcActions(app: Express, options: Options) {
               wifi?'Windows chưa đọc được tín hiệu Wi-Fi.':'Windows chưa hoàn tất thao tác. Kiểm tra Bluetooth trên PC.');
           }
         }
-        if(command==='windows'||command==='close-window'){
+        if(command==='windows'||command==='close-window'||command==='end-app'){
           if(!writable()||(!local && !protectedSession(req)))return fail(403,'Cần HTTPS và quyền cài đặt để quản lý cửa sổ.');
           if(listing)return fail(409,'Đang đọc cửa sổ PC. Hãy thử lại.');
           listing=true;
           try{
-            if(command==='windows'){
-              const {rows}=await windows();
+            const permitApps=!!saved.maintenancePin?.protect && !local && protectedSession(req);
+            if(command==='end-app'){
+              if(!permitApps)return fail(403,'Cần HTTPS và PIN bảo vệ.');
+              const ticket=appChoices.get(owner);
+              const target=ticket?.items.get(req.body.id);
+              if(!ticket||ticket.until<=Date.now()||!target||req.body.confirm!==true||
+                 req.body.count!==target.keys.length||Object.keys(req.body).length!==3)
+                return fail(409,'Tải lại danh sách và xác nhận đúng số tiến trình.');
+              appChoices.delete(owner);
+              choices.delete(owner);
+              const {ended}=await processes(target.keys);
+              history.unshift({name:target.app,time:Date.now(),state:'Buộc dừng '+ended+'/'+target.keys.length});
+              history.splice(20);
               if(!writable())return expired();
+              return res.json({ended,total:target.keys.length});
+            }
+            if(command==='windows'){
+              appChoices.delete(owner);
+              const [{rows},apps]=await Promise.all([windows(),permitApps?processes().catch(()=>null):null]);
+              if(!writable())return expired();
+              const groups=new Map<string,NonNullable<typeof apps>['rows']>();
+              for(const p of apps?.rows||[]){
+                const name=p.app.toLowerCase();
+                if(!groups.has(name))groups.set(name,[]);
+                groups.get(name)!.push(p);
+              }
+              const targets=new Map<string,{app:string;keys:string[]}>();
+              const processesByApp=Array.from(groups.values(),group=>{
+                const {app,camera}=group[0];
+                const ticket=(keys:string[])=>{
+                  const id=randomUUID();
+                  targets.set(id,{app,keys});
+                  return id;
+                };
+                return {app,camera,all:group.length>1 && group.length<=32?ticket(group.map(p=>p.key)):null,
+                  entries:group.map(p=>({id:ticket([p.key]),pid:p.pid}))};
+              });
+              if(permitApps)appChoices.set(owner,{until:Date.now()+60000,items:targets});
               const items=new Map<string,{key:string;dialog:boolean}>();
               const list=rows.slice(0,150).map(({key,app,title,minimized,dialog=false})=>{
                 const id=randomUUID();
@@ -362,7 +403,7 @@ export function installPcActions(app: Express, options: Options) {
                 return {id,app,title,minimized,dialog,blocked:!key};
               });
               choices.set(owner,{until:Date.now()+60000,items});
-              return res.json({list});
+              return res.json({list,processesByApp,processStatus:!permitApps?'locked':apps?'ready':'unavailable'});
             }
             const set=choices.get(owner);
             const choice=set?.items.get(req.body.id);
@@ -373,7 +414,7 @@ export function installPcActions(app: Express, options: Options) {
             if(denied)return fail(409,'Windows từ chối đóng hộp lỗi. Dùng phiên điều khiển màn hình Windows để xử lý trực tiếp.');
             if(!sent)return fail(409,'Cửa sổ đã thay đổi hoặc Windows từ chối. Hãy tải lại.');
             return res.json({sent:true});
-          }catch{return fail(503,'Không đọc được cửa sổ. Hãy cập nhật TV PC trên Windows.');}
+          }catch{return fail(503,command==='end-app'?'Chưa xác nhận được kết quả. Hãy tải lại danh sách.':'Không đọc được cửa sổ. Hãy cập nhật TV PC trên Windows.');}
           finally{listing=false;}
         }
         if(command==='desktop-status') return res.json({...panel.status(),secure:local||protectedSession(req),canEdit:canEdit(owner)});

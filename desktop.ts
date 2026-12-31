@@ -6,6 +6,13 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 
 export type DesktopAction='restart'|'files'|'processes';
+type AppProcess={pid:number;key:string;app:string;camera:boolean};
+export async function applicationProcesses(keys?:string[]):Promise<{rows:AppProcess[];ended:number}>{
+  if(keys && (!keys.length||keys.length>32||keys.some(k=>!/^[A-F0-9]{64}$/.test(k))))throw Error();
+  const helper=fileURLToPath(new URL('./bin/TvWindowManager.exe',import.meta.url));
+  const {stdout}=await promisify(execFile)(helper,keys?['end-app',...keys]:['app-list'],{windowsHide:true,timeout:8000});
+  return JSON.parse(stdout);
+}
 type WindowRow={key:string|null;dialog?:boolean;app:string;title:string;minimized:boolean};
 export async function desktopWindows(key?:string):Promise<{rows:WindowRow[];sent:boolean;denied?:boolean}>{
   if(key!==undefined && !/^[A-F0-9]{64}$/.test(key))throw Error();

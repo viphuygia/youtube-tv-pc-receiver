@@ -258,6 +258,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
         if(action==='pair'&&id==='secret-ID-12:34')return 'Paired';
         throw Error('invalid');
       },
+      processes:async keys=>({ended:keys?.length||0,rows:[1,2].map(pid=>({app:'Imou_en',key:'private'+pid,pid,camera:true}))}),
       windows:async key=>({sent:key==='hidden-id',rows:[{key:'hidden-id',title:'Window A',app:'Sample'},{key:'hidden-id',dialog:true,app:'Imou_en',title:'Imou_en.exe - Application Error'}]}),
       settings:async()=>{await pause();return {onWake:'configured'};},
       pick:async()=>{await pause();return {path:''};},
@@ -352,6 +353,18 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await post('agent/jobs')).canEdit,true);
   assert.equal((await post('agent/desktop-status')).remaining,0);
   const getWindow=async()=>(await post('agent/windows')).list[0];
+  const processGroup=async()=>(await post('agent/windows')).processesByApp[0];
+  const end=(id,count,extra={})=>post('agent/end-app',{id,count,confirm:true,...extra});
+  const group=await processGroup();
+  assert.equal(group.entries.length,2);
+  assert.ok(!JSON.stringify(group).includes('private'));
+  assert.equal((await end('private1',1)).status,409);
+  assert.equal((await end(group.all,1)).status,409);
+  assert.equal((await end(group.all,2,{pid:1})).status,409);
+  assert.equal((await end(group.all,2,{confirm:false})).status,409);
+  assert.equal((await end(group.all,2)).ended,2);
+  assert.equal((await end(group.all,2)).status,409);
+  assert.equal((await end((await processGroup()).entries[0].id,1)).ended,1);
   const closeWindow=id=>post('agent/close-window',{id});
   const popup=(await post('agent/windows')).list[1];
   assert.equal(popup.dialog,true);
@@ -362,11 +375,14 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await closeWindow('hidden-id')).status,409);
   assert.equal((await closeWindow(item.id)).status,200);
   assert.equal((await closeWindow(item.id)).status,409);
-  const old=await getWindow();
+  const snapshot=await post('agent/windows');
+  const old=snapshot.list[0],stale=snapshot.processesByApp[0].all;
   await post('agent/settings-lock');
+  assert.equal((await end(stale,2)).status,403);
   assert.equal((await closeWindow(old.id)).status,403);
   await recover();
   assert.equal((await closeWindow(old.id)).status,409);
+  assert.equal((await end(stale,2)).status,409);
   assert.equal((await post('agent/screens')).ready,true);
   assert.equal((await post('agent/open-share',{url:'other'})).status,400);
   assert.equal((await post('agent/settings-lock',{})).status,200);

@@ -289,6 +289,57 @@ public class TvWindowManager {
   [DllImport("user32.dll")]
   static extern bool IsWindowEnabled(IntPtr h);
 
+  // Never accept an executable name, a PID or a command line from a remote.
+  static readonly HashSet<string> CameraApps=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
+    "Imou_en","Imou","ImouLife","ImouClient","EZVIZ","Yoosee","SmartPSS","SmartPSSPlus"
+  };
+  static readonly HashSet<string> MediaApps=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
+    "vlc","mpv","PotPlayerMini64","PotPlayerMini","notepad","mspaint"
+  };
+  [DllImport("advapi32.dll")]
+  static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
+  [DllImport("kernel32.dll")]
+  static extern bool CloseHandle(IntPtr handle);
+  static bool SameUser(Process p){
+    IntPtr token;
+    if(!OpenProcessToken(p.Handle,8,out token))return false;
+    try{
+      using(var owner=new System.Security.Principal.WindowsIdentity(token))
+      using(var current=System.Security.Principal.WindowsIdentity.GetCurrent())
+        return current.User.Equals(owner.User);
+    }finally{CloseHandle(token);}
+  }
+  static void ApplicationProcesses(HashSet<string> targets){
+    var rows=new List<object>();
+    int session=Process.GetCurrentProcess().SessionId,ended=0;
+    var stopped=new List<Process>();
+    foreach(var p in Process.GetProcesses()){
+      try{
+        string app=p.ProcessName;
+        bool camera=CameraApps.Contains(app);
+        if((!camera && !MediaApps.Contains(app)) || p.SessionId!=session || !SameUser(p) || p.HasExited)continue;
+        string path=p.MainModule.FileName;
+        if(!String.Equals(System.IO.Path.GetFileName(path),app+".exe",StringComparison.OrdinalIgnoreCase))continue;
+        string identity="app|"+path+"|"+session+"|"+p.Id+"|"+p.StartTime.ToUniversalTime().Ticks;
+        string key;
+        using(var hash=System.Security.Cryptography.SHA256.Create())
+          key=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
+        if(targets==null)rows.Add(new {app,key,pid=p.Id,camera});
+        else if(targets.Remove(key) && !p.HasExited){
+          p.Kill();
+          stopped.Add(p);
+        }
+      }catch{}finally{if(!stopped.Contains(p))p.Dispose();}
+    }
+    var time=Stopwatch.StartNew();
+    foreach(var p in stopped){
+      try{if(p.WaitForExit(Math.Max(0,2000-(int)time.ElapsedMilliseconds)))ended++;}
+      catch{}finally{p.Dispose();}
+    }
+    Console.OutputEncoding=new UTF8Encoding(false);
+    Console.WriteLine(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {rows,ended}));
+  }
+
   // Allow only application crash dialogs alongside normal windows. Re-enumerate before posting WM_CLOSE so
   // changed windows, recycled PIDs and receiver windows are skipped.
   static void DesktopWindows(List<IntPtr> receivers, string expected) {
@@ -322,10 +373,11 @@ public class TvWindowManager {
       IntPtr ok=GetDlgItem(h,control);
       var buttonClass=new StringBuilder(64);
       if(thread!=0 && pid!=0 && ProcessIdToSessionId(pid,out sid) && sid==session &&
-         IsWindowEnabled(h) && !receivers.Contains(h) && ok!=IntPtr.Zero &&
+         IsWindowEnabled(h) && !receivers.Contains(h) &&
+         ((ok==IntPtr.Zero && CameraApps.Contains(app)) || (ok!=IntPtr.Zero &&
          IsWindowVisible(ok) && IsWindowEnabled(ok) &&
          GetWindowThreadProcessId(ok,out buttonPid)==thread && buttonPid==pid &&
-         GetClassName(ok,buttonClass,buttonClass.Capacity)>0 && buttonClass.ToString()=="Button"){
+         GetClassName(ok,buttonClass,buttonClass.Capacity)>0 && buttonClass.ToString()=="Button"))){
         string identity="error|"+h.ToInt64()+"|"+pid+"|"+thread+"|"+ok.ToInt64()+"|"+sid+"|"+text;
         using(var digest=System.Security.Cryptography.SHA256.Create())
           key=BitConverter.ToString(digest.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
@@ -387,6 +439,17 @@ public class TvWindowManager {
 
   public static void Main(string[] args) {
     string cmd = args.Length > 0 ? args[0].ToLower() : "status";
+    if(cmd=="app-list"){ApplicationProcesses(null);return;}
+    if(cmd=="end-app"){
+      if(args.Length<2 || args.Length>33)return;
+      var targets=new HashSet<string>();
+      for(int i=1;i<args.Length;i++){
+        if(!System.Text.RegularExpressions.Regex.IsMatch(args[i],"^[A-F0-9]{64}$"))return;
+        targets.Add(args[i]);
+      }
+      ApplicationProcesses(targets);
+      return;
+    }
     var hwnds = FindTargetWindows();
     if (cmd=="windows" || (cmd=="close-window" && args.Length==2)) {
       DesktopWindows(hwnds,cmd=="windows"?null:args[1]);
