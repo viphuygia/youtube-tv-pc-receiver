@@ -83,8 +83,13 @@ const paired = installPcActions(app, {
   preferences: remotePreferences,
   openScreenPicker,
   webDisplay:createWebDisplay({
-    executable:installedBrowser,display:getTargetDisplay,
-    restore:async()=>{if(!isStandby && await isKioskRunning())await moveKioskWindowToDisplay(await getTargetDisplay());}
+    connection:()=>cdpWs?.readyState===WebSocket.OPEN && tvPageActive
+      ? {port:CDP_PORT,target:cdpTargetId} : undefined,
+    present:async()=>{
+      cancelAutoStandby();
+      if(isStandby)await exitStandbyMode('Mở trang web',false);
+      return 'cửa sổ YouTube TV';
+    }
   }),
   update: remoteUpdate,
   control:(action,value)=>{
@@ -1729,7 +1734,7 @@ function launchKioskBrowser(display: DisplayInfo) {
     `--window-size=${display.width},${display.height}`,
     '--autoplay-policy=no-user-gesture-required',
     '--start-fullscreen',
-    `--app=${TV_URL}`
+    TV_URL
   ];
   const browserBin = installedBrowser() || 'chrome.exe';
   try {
@@ -2291,6 +2296,7 @@ wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
           }
           paired.dismissPin();
           if(data.action==='tvHome' && isStandby) await exitStandbyMode('Remote Home');
+          if(data.action==='tvHome')cdpSend('Page.bringToFront');
           sendToTvOverlay({type:'control',action:data.action});
           return;
         }

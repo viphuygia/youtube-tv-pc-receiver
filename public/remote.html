@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0d0f17">
   <meta name="apple-mobile-web-app-title" content="TV PC">
-  <link rel="manifest" href="/remote-assets/app.webmanifest">
-  <link rel="apple-touch-icon" href="/remote-assets/icon-180.png">
+  <link rel="manifest" href="/remote-assets/app.webmanifest?v=1151">
+  <link rel="apple-touch-icon" sizes="180x180" href="/remote-assets/tvpc-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/remote-assets/tvpc-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>TV PC · Điều khiển</title>
@@ -96,7 +97,7 @@
     </form>
     <p id="webNote" role="status"></p>
     <div id="webSession" hidden>
-      <h3>Trang đang mở</h3>
+      <div class="webLine"><h3>Trang đang mở</h3><button id="webShow">Hiện trên TV</button></div>
       <div id="webPages"></div>
       <div class="webControls">
         <button data-web="back">← Quay lại</button><button data-web="forward">Tiến tới →</button><button data-web="reload">↻ Tải lại</button>
@@ -225,7 +226,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.15.0</h3>
+            <h3>Cập nhật TV PC · v1.15.1</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -567,7 +568,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.15.0 · Điều khiển qua Wi-Fi
+    TV PC v1.15.1 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

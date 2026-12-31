@@ -50,15 +50,16 @@ window.webView=(()=>{
     busy=true;
     $('webPanel').setAttribute('aria-busy','true');
     $('webOpen').disabled=true;
-    note(op==='open'?'Đang mở trên TV…':'');
+    note(op==='open'?'Đang mở trên TV…':op==='select'?'Đang đưa trang lên TV…':'');
     try{
       const data=await client('agent/web',{op,id:active,...extra});
       if(token!==generation)return;
       render(data);
+      if('screen' in data)note(data.screen?'Đang hiển thị trên '+data.screen+'.':'Trang đã tải nhưng chưa xác nhận được hiển thị. Bấm Hiện trên TV để thử lại.');
       if(op==='list')favorites();
       if(op==='open')$('webUrl').value='';
       if(op==='type')$('webText').value='';
-      if(!active)note(op==='close'?'Đã đóng trình duyệt.':'Dán liên kết để mở trên TV. Bấm ☆ để lưu trên thiết bị này.');
+      if(!active)note(op==='close'?'Đã đóng trang web và trở về YouTube TV.':'Trang mở trong cửa sổ YouTube TV và dùng chung hồ sơ đăng nhập của TV.');
     }catch(e){
       if(token!==generation)return;
       if(e.status===403)render({active:'',tabs:[]});
@@ -72,6 +73,7 @@ window.webView=(()=>{
     }
   }
   $('webRefresh').onclick=()=>request('list');
+  $('webShow').onclick=()=>request('select');
   $('webForm').onsubmit=e=>{e.preventDefault();request('open',{url:$('webUrl').value.trim()});};
   $('webKeys').onsubmit=e=>{e.preventDefault();request('type',{text:$('webText').value});};
   $('webPaste').onclick=async()=>{

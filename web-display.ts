@@ -3,12 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {lookup} from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
 
-type Display={x:number;y:number;width:number;height:number};
 type Options={
-  executable:()=>string|undefined;
-  display:()=>Promise<Display>;
-  restore:()=>Promise<void>;
-  launch?:typeof puppeteer.launch;
+  connection:()=>{port:number;target:string}|undefined;
+  present:()=>Promise<string>;
   resolve?:typeof lookup;
 };
 
@@ -23,30 +20,37 @@ export function webAddress(input:unknown){
 export function createWebDisplay(options:Options){
   let browser:Browser|undefined, owner='', active='', busy=false;
   const tabs=new Map<string,{page:Page;host:string}>();
+  let tv:Page|undefined;
+  async function windowInfo(page:Page){
+    const session=await page.createCDPSession();
+    try{return await session.send('Browser.getWindowForTarget');}
+    finally{await session.detach();}
+  }
   async function finish(){
-    const last=browser;
-    browser=undefined;owner='';active='';tabs.clear();
+    const last=browser,home=tv;
+    browser=undefined;tv=undefined;owner='';active='';tabs.clear();
     if(last){
-      await last.close().catch(()=>{});
-      if(!browser)await options.restore().catch(()=>{});
+      if(home && !home.isClosed())await home.bringToFront().catch(()=>{});
+      await last.disconnect().catch(()=>{});
     }
   }
-  async function launch(){
-    const executablePath=options.executable();
-    if(!executablePath)throw Error();
-    const d=await options.display();
-    // Puppeteer creates a temporary profile. Use a private pipe, never a debugging port.
-    const instance=await (options.launch??puppeteer.launch.bind(puppeteer))({
-      executablePath,pipe:true,headless:false,defaultViewport:null,timeout:15000,protocolTimeout:10000,
-      ignoreDefaultArgs:['--disable-popup-blocking','--disable-client-side-phishing-detection',
-        '--disable-ipc-flooding-protection','--disable-prompt-on-repost','--enable-automation'],
-      args:['--kiosk','--disable-notifications','--no-default-browser-check',
-        '--window-position='+d.x+','+d.y,'--window-size='+d.width+','+d.height,'about:blank']
-    });
+  async function connect(){
+    const link=options.connection();
+    if(!link)throw Error('tv');
+    const instance=await puppeteer.connect({browserURL:'http://127.0.0.1:'+link.port,defaultViewport:null,protocolTimeout:10000});
     browser=instance;
     instance.once('disconnected',()=>{
-      if(browser===instance){browser=undefined;owner='';active='';tabs.clear();}
+      if(browser===instance){browser=undefined;tv=undefined;owner='';active='';tabs.clear();}
     });
+    for(const page of await instance.pages()){
+      const session=await page.createCDPSession();
+      const {targetInfo}=await session.send('Target.getTargetInfo').finally(()=>session.detach());
+      if(targetInfo.targetId===link.target && options.connection()?.target===link.target){
+        tv=page;
+        break;
+      }
+    }
+    if(!tv)throw Error('tv');
     const session=await instance.target().createCDPSession();
     await session.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await session.detach();
@@ -55,6 +59,9 @@ export function createWebDisplay(options:Options){
   async function prepare(page:Page){
     page.on('dialog',dialog=>void dialog.dismiss().catch(()=>{}));
     page.on('popup',popup=>void popup?.close().catch(()=>{}));
+    // The TV's command-line user agent emulates a smart TV. Use the installed
+    // desktop browser identity for web tabs only.
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '+(await page.browser().version())+' Safari/537.36');
     await page.setBypassServiceWorker(true);
     await page.setRequestInterception(true);
     page.on('request',async request=>{
@@ -73,6 +80,27 @@ export function createWebDisplay(options:Options){
   }
   function state(){
     return {active,tabs:[...tabs].map(([id,t])=>({id,host:webAddress(t.page.url())?new URL(t.page.url()).hostname:t.host}))};
+  }
+  async function present(){
+    const page=tabs.get(active)?.page;
+    let screen='';
+    try{
+      if(page && tv && (await windowInfo(page)).windowId===(await windowInfo(tv)).windowId){
+        const label=await options.present();
+        await page.bringToFront();
+        const {windowId,bounds}=await windowInfo(page);
+        if(bounds.windowState!=='fullscreen'){
+          const session=await page.createCDPSession();
+          try{
+            if(bounds.windowState!=='normal')await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+            await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'fullscreen'}});
+          }finally{await session.detach();}
+        }
+        await page.waitForFunction(()=>document.visibilityState==='visible',{timeout:2500});
+        screen=label;
+      }
+    }catch{}
+    return {...state(),screen};
   }
   function forget(id:string){
     if(!tabs.delete(id))return;
@@ -93,27 +121,32 @@ export function createWebDisplay(options:Options){
         const address=webAddress(url);
         if(!address)return fail('Dùng liên kết http hoặc https tới một tên miền công khai.');
         if(tabs.size>=6)return fail('Đã mở 6 trang. Hãy đóng bớt một trang.');
-        const instance=browser??await launch();
+        const instance=browser??await connect();
         owner=device;
-        const page=creating=(!tabs.size && (await instance.pages())[0])||await instance.newPage();
+        if(!tv || tv.isClosed())throw Error('tv');
+        await tv.bringToFront();
+        const page=creating=await instance.newPage();
+        if((await windowInfo(page)).windowId!==(await windowInfo(tv)).windowId)throw Error('window');
         await prepare(page);
         if(!valid())throw Error();
         const response=await page.goto(address,{waitUntil:'domcontentloaded',timeout:15000});
         if(!response||!valid()||!webAddress(page.url()))throw Error();
-        await page.bringToFront();
         const key=randomUUID();
         tabs.set(key,{page,host:new URL(page.url()).hostname});
         active=key;
         page.once('close',()=>forget(key));
         creating=undefined;
+        return await present();
       }else{
         const tab=typeof id==='string'?tabs.get(id):undefined;
         if(!tab||typeof id!=='string')return fail('Trang đã đóng. Hãy tải lại danh sách.');
         const {page}=tab;
-        if(op==='select'){await page.bringToFront();active=id;}
+        if(op==='select'){active=id;return await present();}
         else if(op==='close'){
-          if(tabs.size===1)await finish();
-          else {await page.close();forget(id);}
+          if(tabs.size===1 && tv && !tv.isClosed())await tv.bringToFront();
+          await page.close();
+          forget(id);
+          if(active && valid())return await present();
         }else if(id!==active)return fail('Chọn trang trước khi điều khiển.');
         else if(op==='back'||op==='forward'||op==='reload'){
           if(op!=='reload'){
@@ -127,6 +160,7 @@ export function createWebDisplay(options:Options){
           await page[method]({waitUntil:'domcontentloaded',timeout:12000});
           if(!webAddress(page.url()))throw Error();
           tab.host=new URL(page.url()).hostname;
+          if(op==='reload' && valid())return await present();
         }else if(op==='type' && typeof text==='string' && text.length>0 && text.length<=500){
           await page.keyboard.sendCharacter(text);
         }else if(op==='enter'||op==='erase'){
@@ -140,10 +174,13 @@ export function createWebDisplay(options:Options){
         }else return fail('Thao tác không hợp lệ.');
       }
       return state();
-    }catch{
+    }catch(error){
       if(creating)await creating.close().catch(()=>{});
       if(!tabs.size)await finish();
-      return fail('Không thể thực hiện. Kiểm tra liên kết, mạng và Chrome hoặc Edge trên PC.');
+      else await tabs.get(active)?.page.bringToFront().catch(()=>{});
+      if(error instanceof Error && error.message==='tv')return fail('Hãy bật YouTube TV rồi mở lại liên kết.');
+      if(error instanceof Error && error.message==='window')return fail('Hãy khởi động lại TV PC để bật chế độ nhiều tab trong cửa sổ TV.');
+      return fail('Không tải được trang. Kiểm tra liên kết và mạng trên PC.');
     }finally{busy=false;}
   };
 }

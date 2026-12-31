@@ -24,12 +24,20 @@ try{
    res.end('<body style="height:3000px;margin:0"><input autofocus style="width:100%;height:100px"><a href="/next">Next</a></body>');
  }).listen(0,'127.0.0.1');
  await once(fixture,'listening');
+ let visibleOn='màn hình 2';
+ display=await puppeteer.launch({
+   executablePath:process.env.CHROME_PATH||path.join(process.env.ProgramFiles,'Google','Chrome','Application','chrome.exe'),
+   headless:!process.env.TV_WINDOW_TEST,defaultViewport:null,args:['--start-fullscreen','--no-proxy-server',
+     '--host-resolver-rules=MAP *.test 127.0.0.1:'+fixture.address().port]
+ });
+ const [tvHome]=await display.pages();
+ await tvHome.setContent('<h1>TV</h1>');
+ const tvSession=await tvHome.createCDPSession();
+ const target=(await tvSession.send('Target.getTargetInfo')).targetInfo.targetId;
  const webDisplay=createWebDisplay({
-   executable:()=>process.env.CHROME_PATH||path.join(process.env.ProgramFiles,'Google','Chrome','Application','chrome.exe'),
-   display:async()=>({x:0,y:0,width:1280,height:720}),restore:async()=>runs.push('restore'),
-   resolve:async host=>[{address:host==='blocked.test'?'127.0.0.1':'1.1.1.1'}],
-   launch:async opts=>display=await puppeteer.launch({...opts,headless:true,args:[...opts.args,'--no-proxy-server',
-     '--host-resolver-rules=MAP *.test 127.0.0.1:'+fixture.address().port]})
+   connection:()=>({port:Number(new URL(display.wsEndpoint()).port),target}),
+   present:async()=>visibleOn,
+   resolve:async host=>[{address:host==='blocked.test'?'127.0.0.1':'1.1.1.1'}]
  });
  app.use(express.json());
  let ready=false,standby=true;
@@ -65,6 +73,15 @@ try{
  await client.send('WebAuthn.enable');
  await client.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
  await page.goto('https://tvpc.test:'+server.address().port+'/remote#pc');
+ assert.deepEqual(await page.evaluate(async()=>{
+   const url=document.querySelector('link[rel=manifest]').href;
+   const manifest=await (await fetch(url)).json();
+   const icons=[document.querySelector('link[rel=apple-touch-icon]').href,...manifest.icons.map(i=>new URL(i.src,url).href)];
+   return Promise.all(icons.map(async src=>{
+     const img=new Image();img.src=src;await img.decode();
+     return [img.naturalWidth,img.naturalHeight];
+   }));
+ }),[[180,180],[192,192],[512,512]]);
  const post=(route,body)=>page.evaluate(async(route,body)=>{
    const res=await fetch('/api/pc/'+route,{method:'POST',headers:{'X-TV-PC':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
    return res.status;
@@ -109,8 +126,19 @@ try{
  await click('#webSave');
  await click('#webOpen');
  await page.waitForSelector('#webPages [aria-pressed=true]',{visible:true});
+ assert.equal(await page.$eval('#webNote',e=>e.textContent),'Đang hiển thị trên màn hình 2.');
+ visibleOn='';
+ await click('#webShow');await webReady();
+ assert.match(await page.$eval('#webNote',e=>e.textContent),/chưa xác nhận/);
+ visibleOn='màn hình 1';
+ await click('#webShow');await webReady();
+ assert.equal(await page.$eval('#webNote',e=>e.textContent),'Đang hiển thị trên màn hình 1.');
+ assert.equal((await display.pages()).length,2);
  assert.ok((await webDisplay('other',{op:'list'},()=>true)).error);
- const first=(await display.pages())[0];
+ const first=(await display.pages()).find(p=>p.url()==='http://demo.test/');
+ const tabSession=await first.createCDPSession();
+ assert.equal((await tvSession.send('Browser.getWindowForTarget')).windowId,(await tabSession.send('Browser.getWindowForTarget')).windowId);
+ assert.equal(await tvHome.evaluate(()=>document.hidden),true);
  await click('[data-web=back]');await webReady();
  assert.equal(first.url(),'http://demo.test/');
  await click('#webTools summary');
@@ -143,15 +171,18 @@ try{
  assert.equal(await post('agent/web',{op:'open',url:'http://blocked.test'}),400);
  await click('#webPages .webLine button:last-child');await webReady();
  await click('#webPages .webLine button:last-child');await webReady();
- assert.equal(display.connected,false);
- assert.equal(runs.pop(),'restore');
+ assert.equal(display.connected,true);
+ assert.equal((await display.pages()).length,1);
+ assert.equal(await tvHome.evaluate(()=>!document.hidden && document.body.innerText==='TV'),true);
  await click('#webLinks button:first-child');await webReady();
  assert.equal(display.connected,true);
  await click('#webPages .webLine button:last-child');await webReady();
- assert.equal(runs.pop(),'restore');
+ assert.equal((await display.pages()).length,1);
+ assert.equal(await tvHome.evaluate(()=>!document.hidden && document.body.innerText==='TV'),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await display.close();
  await click('#pcTab');
- console.log('Private browser launch, favorites, text, history, tab switching, closing and restoration passed');
+ console.log('Same TV window and original tab preservation, favorites, text, history, tab switching, closing and restoration passed');
  await click('[data-page=wireless]');
  await page.waitForSelector('#btRows button',{visible:true});
  await page.waitForSelector('#wifiReading strong');
