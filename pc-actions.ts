@@ -25,7 +25,7 @@ type CameraSettings = {
   watch?: { revision:number; app:string; screens:number };
   recording?: { revision:number; drive:string; streams:number; bitrate:number };
 };
-type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; version?:2; protect?:boolean;settings?:boolean};
+type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; digits?:number; version?:2; protect?:boolean;settings?:boolean};
   pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean; credential?:Passkey; label?:string }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
@@ -216,7 +216,8 @@ export function installPcActions(app: Express, options: Options) {
         && /^[a-z0-9-]+(?:[.][a-z0-9-]+)*[.][a-z][a-z0-9-]*$/i.test(req.hostname);
       const registered=passkeyReady && device?.credential?.origin===origin;
       const lastPair=Math.max(0,...saved.devices.map(d=>d.expires-30*86400000));
-      if (locked && action==='/list') return res.json({locked:true,registered,lastPair});
+      const sixDigits=saved.maintenancePin?.digits===6;
+      if (locked && action==='/list') return res.json({locked:true,registered,lastPair,sixDigits});
       if (locked && !['/agent/settings-unlock','/agent/settings-lock','/agent/unlock','/agent/passkey-login','/agent/passkey-verify'].includes(action))
         return fail(403,'Mở khóa bằng PIN bảo vệ trong Cài đặt.');
       if (action.startsWith('/agent/')) {
@@ -472,9 +473,9 @@ export function installPcActions(app: Express, options: Options) {
           const settings=protect||req.body.settings===true;
           // Only an explicit setup can expand a legacy maintenance PIN to full remote access.
           if (settings && pin!==null && !req.secure && !options.tlsReady?.()) return fail(403,'Bật HTTPS trước khi đặt PIN bảo vệ.');
-          if (settings && pin!==null && (typeof pin!=='string' || !/^\d{8,12}$/.test(pin) ||
+          if (settings && pin!==null && (typeof pin!=='string' || !/^\d{6}$/.test(pin) ||
               /^(\d)\1+$/.test(pin) || ['012345678901','123456789012','987654321098'].some(seq=>seq.includes(pin))))
-            return fail(400,'Dùng PIN riêng 8–12 số, tránh số lặp hoặc dãy liên tiếp.');
+            return fail(400,'Dùng PIN riêng 6 số, tránh số lặp hoặc dãy liên tiếp.');
           if (deriving) return fail(429,'Đang xử lý PIN. Thử lại sau.');
           if (pin !== null && (typeof pin !== 'string' || !/^\d{6,12}$/.test(pin)))
             return fail(400,'Dùng từ 6 đến 12 chữ số.');
@@ -485,7 +486,7 @@ export function installPcActions(app: Express, options: Options) {
           finally { deriving=false; }
           if (!writable()) return expired();
           const fresh = load();
-          if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,settings,version:2};
+          if (digest) fresh.maintenancePin = {salt,digest:digest.toString('hex'),protect,settings,version:2,digits:pin.length};
           else delete fresh.maintenancePin;
           sharing.stop();
           fresh.devices=fresh.devices.map(({credential,...d})=>d);
@@ -566,7 +567,7 @@ export function installPcActions(app: Express, options: Options) {
             const editUntil=settingsSessions.get(owner)||0;
             return res.json({...result,registered,passkeyReady,tlsReady:!!options.tlsReady?.()||req.secure,
               protected:!!saved.maintenancePin?.protect,pinAllowed:local||protectedSession(req),
-              hasPin:!!saved.maintenancePin,settingsPin:!!(saved.maintenancePin?.settings||saved.maintenancePin?.protect),
+              hasPin:!!saved.maintenancePin,sixDigits,settingsPin:!!(saved.maintenancePin?.settings||saved.maintenancePin?.protect),
               editUntil,editRemaining:Math.max(0,editUntil-Date.now()),
               canEdit:canEdit(owner)});
           }

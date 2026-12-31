@@ -6,6 +6,21 @@
   $('localURL').textContent = 'http://localhost:' + (location.protocol === 'https:' ? '8547' : location.port || '8547') + '/remote#pair';
   $('networkWarning').hidden = isSecureContext;
 
+  const pin=$('guardPin');
+  const submitPin=$('guardForm').querySelector('button');
+  function configurePin(d){
+    const six=d.sixDigits===true;
+    pin.maxLength=six?6:12;
+    pin.pattern=six?'[0-9]{6}':'[0-9]{8,12}';
+    submitPin.hidden=six;
+    $('guardHint').textContent=six?'Nhập đủ 6 số để tự mở khóa trong 15 phút.':'Nhập PIN cũ đầy đủ. Đổi sang 6 số trong Máy tính → Cài đặt để tự mở khóa.';
+    if(six)pin.dispatchEvent(new Event('input'));
+  }
+  pin.oninput=()=>{
+    pin.value=pin.value.replace(/\D/g,'').slice(0,pin.maxLength);
+    if(!pin.readOnly && pin.value.length===6 && pin.maxLength===6)
+      $('guardForm').requestSubmit();
+  };
   function guard() {
     if (!$('guard').hidden) return;
     window.webView.stop();
@@ -19,10 +34,15 @@
     for (const field of document.querySelectorAll('input[type=password]')) field.value='';
     tasks=[];
     $('useKey').hidden=true;
+    $('guardError').textContent='';
+    pin.maxLength=12;
+    submitPin.hidden=false;
     api('list').then(d=>{
+      if(!d.locked || $('guard').hidden)return;
+      configurePin(d);
       window.panel.notify(d.lastPair);
       $('useKey').hidden=!d.registered || !window.panel.supportsKey;
-    }).catch(()=>{});
+    }).catch(()=>{pin.pattern='[0-9]{6,12}';$('guardHint').textContent='Nhập PIN rồi bấm Mở khóa.';});
     if(!document.hidden)document.querySelector('#guard input').focus();
   }
   window.addEventListener('tvpc-guard',guard);
@@ -43,15 +63,22 @@
   for (const [form,input,action] of [['guardForm','guardPin','unlock'],['guardRecovery','guardCode','settings-unlock']]) {
     $(form).onsubmit=async event=>{
       event.preventDefault();
+      if(pin.readOnly)return;
       const code=$(input).value;
+      pin.readOnly=true;
+      $('guardError').textContent='Đang kiểm tra…';
       $(input).value='';
       const button=event.target.querySelector('button');
       button.disabled=true;
       try {
         await api('agent/'+action,{code});
         location.reload();
-      } catch(e) { $('guardError').textContent=e.message; }
-      finally { button.disabled=false; }
+      } catch(e) {
+        pin.readOnly=false;
+        button.disabled=false;
+        $('guardError').textContent=e.message;
+        $(input).focus();
+      }
     };
   }
   function print(text) {
@@ -349,6 +376,7 @@
     }
     if (!document.hidden && $('guard').hidden && !$('pc').hidden) attempt(refresh);
     if (!document.hidden && !$('guard').hidden) api('list').then(d=>{
+      if(d.locked)configurePin(d);
       window.panel.notify(d.lastPair);
       $('useKey').hidden=!d.registered || !window.panel.supportsKey;
     }).catch(()=>{});

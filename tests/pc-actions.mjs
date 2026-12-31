@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {scryptSync} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -287,7 +288,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   const unlock=code=>post('agent/unlock',{code});
   const recover=()=>post('agent/settings-unlock',{code:receiver.issuePin(undefined,'settings')});
   const save=pin=>post('agent/maintenance-pin',{pin,protect:true});
-  const pin='93061528';
+  const pin='930615';
   const desktop=(action,extra={})=>post('agent/desktop',{action,...extra});
   assert.equal((await desktop('prepare')).status,403);
   const radio=(action,key)=>post('agent/wireless',{action,key});
@@ -304,13 +305,27 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await radio('other')).status,400);
   assert.equal((await radio('pair',device)).outcome,'Paired');
   assert.equal((await radio('pair',device)).status,400);
-  assert.equal((await save('12345678')).status,400);
+  assert.equal((await save('93061528')).status,400);
   assert.equal((await post('agent/maintenance-pin',{pin:'123456',settings:true})).status,400);
   assert.equal((await post('agent/maintenance-pin',{pin,settings:true,protect:false})).status,200);
   await new Promise(resolve=>server.close(resolve));
+  const original=fs.readFileSync(config,'utf8');
+  const legacy=JSON.parse(original);
+  delete legacy.maintenancePin.digits;
+  legacy.maintenancePin.protect=true;
+  legacy.maintenancePin.digest=scryptSync('93061528',legacy.maintenancePin.salt,32,
+    {N:32768,r:8,p:3,maxmem:64*1024*1024}).toString('hex');
+  fs.writeFileSync(config,JSON.stringify(legacy));
+  await start();
+  assert.equal((await post('list')).sixDigits,false);
+  assert.equal((await unlock('930615')).status,403);
+  assert.equal((await unlock('93061528')).status,200);
+  await new Promise(resolve=>server.close(resolve));
+  fs.writeFileSync(config,original);
   await start();
   assert.equal((await post('list')).canEdit,false);
   assert.equal((await post('agent/jobs')).settingsPin,true);
+  assert.equal((await post('agent/jobs')).sixDigits,true);
   assert.equal((await post('agent/jobs')).protected,false);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('list')).canEdit,true);
@@ -399,12 +414,12 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   await start();
   assert.equal((await unlock(pin)).status,429);
   assert.equal((await recover()).status,200);
-  assert.equal((await save('20174389')).status,200);
+  assert.equal((await save('201743')).status,200);
   await post('agent/settings-lock');
   assert.equal((await unlock(pin)).status,403);
-  assert.equal((await unlock('20174389')).status,200);
+  assert.equal((await unlock('201743')).status,200);
   await interrupt('agent/save-preferences',{name:'Updated'},()=>post('forget'));
-  assert.equal((await unlock('20174389')).status,401);
+  assert.equal((await unlock('201743')).status,401);
 });
 
 test('Bluetooth tickets expire, bind to the current session and never accept raw IDs',async t=>{

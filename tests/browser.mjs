@@ -100,8 +100,8 @@ try{
  await wizard.waitForSelector('#activate:enabled',{visible:true});
  await wizard.click('#activate');
  await wizard.waitForSelector('#pin',{visible:true});
- await wizard.type('#pin','59186432');
- await wizard.type('#repeat','59186432');
+ await wizard.type('#pin','591864');
+ await wizard.type('#repeat','591864');
  await wizard.click('#protect');
  await wizard.click('#pinForm button');
  await wizard.waitForSelector('#change',{visible:true});
@@ -115,13 +115,27 @@ try{
  await page.reload();
  await page.waitForSelector('[data-page=preferences]',{visible:true});
  await page.click('[data-page=preferences]');
- await page.waitForSelector('#settingsDigits[maxlength="12"]',{visible:true});
- await page.type('#settingsDigits','59186432');
- await page.click('#settingsUnlock button');
+ await page.waitForSelector('#settingsDigits[maxlength="6"]',{visible:true});
+ await page.type('#settingsDigits','591864');
+
  await page.waitForSelector('#lockSettings',{visible:true});
  console.log('Local setup, QR, pairing code and fixed settings PIN passed');
- assert.equal(await post('agent/maintenance-pin',{pin:'59186432',protect:true}),200);
+ assert.equal(await post('agent/maintenance-pin',{pin:'591864',protect:true}),200);
+ assert.equal(await post('agent/settings-lock'),200);
+ let attempts=0;
+ page.on('request',r=>{if(r.url().endsWith('/agent/unlock'))attempts++;});
  await page.reload();
+ await page.waitForSelector('#guardPin[maxlength="6"]',{visible:true});
+ await page.type('#guardPin','a59186');
+ assert.equal(attempts,0);
+ await page.type('#guardPin','3');
+ await page.waitForFunction(()=>document.querySelector('#guardError').textContent.includes('không đúng'));
+ assert.equal(attempts,1);
+ assert.equal(await page.$eval('#guardPin',e=>e.value),'');
+ await Promise.all([page.waitForNavigation(),page.type('#guardPin','591864')]);
+ await page.waitForSelector('#workspace',{visible:true});
+ assert.equal(attempts,2);
+ console.log('Six-digit auto unlock, invalid PIN retry and single submission passed');
  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
  if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
  for(const url of ['file:///C:/test','javascript:void(0)','https://example.com@127.0.0.1','http://localhost','http://[::1]','http://0x7f000001','https://user:pass@demo.test','http://demo.test:8547'])
@@ -502,7 +516,7 @@ try{
  assert.equal(await post('agent/settings-lock',{}),200);
  await publisher.evaluate(()=>window.releaseFrame());
  assert.equal(await pending,403);
- assert.equal(await post('agent/unlock',{code:'59186432'}),200);
+ assert.equal(await post('agent/unlock',{code:'591864'}),200);
  console.log('Locked session cannot receive in-flight frame, publisher restricted to localhost');
  await publisher.evaluate(()=>document.querySelector('#end').click());
  // Start a fresh picker without the previous test's delayed frame upload.

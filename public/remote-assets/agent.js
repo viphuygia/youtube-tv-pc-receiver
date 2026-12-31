@@ -38,17 +38,29 @@ window.agentView = (() => {
     bootButton();
   }
   function refreshTasks() { window.dispatchEvent(new Event('tvpc-task-refresh')); }
+  const digits=$('settingsDigits');
+  const useTV=$('useTVCode');
+  useTV.onchange=()=>{digits.value='';digits.focus();};
+  digits.oninput=()=>{
+    digits.value=digits.value.replace(/\D/g,'');
+    if(!digits.readOnly && digits.maxLength===6 && digits.value.length===6)
+      $('settingsUnlock').requestSubmit();
+  };
   $('settingsUnlock').onsubmit=async event=>{
     event.preventDefault();
+    if(digits.readOnly)return;
+    digits.readOnly=true;
     const code=$('settingsDigits').value;
     $('settingsDigits').value='';
     try {
       if(code.length>6 && location.protocol!=='https:')throw Error('Chỉ nhập PIN cố định khi dùng HTTPS.');
-      await call(code.length>6?'unlock':'settings-unlock',{code});
+      const fixed=code.length>6 || (!$('tvCodeOption').hidden && !useTV.checked);
+      await call(fixed?'unlock':'settings-unlock',{code});
       window.panel.refresh();
       await jobs();
       refreshTasks();
     } catch(e) { $('accessNote').textContent=error(e); }
+    finally { digits.readOnly=false; }
   };
   $('lockSettings').onclick=async()=>{
     try {
@@ -435,9 +447,10 @@ window.agentView = (() => {
     $('deletePin').hidden=!result.hasPin;
     const fixed=result.settingsPin && result.pinAllowed && location.protocol==='https:';
     $('settingsLabel').textContent=fixed?'PIN cài đặt cố định':'Trên TV chọn PIN → Mã cài đặt';
-    $('settingsDigits').maxLength=fixed?12:6;
-    $('settingsDigits').pattern=fixed?'[0-9]{6}|[0-9]{8,12}':'[0-9]{6}';
-    $('settingsDigits').placeholder=fixed?'PIN 8–12 số':'6 chữ số trên TV';
+    $('tvCodeOption').hidden=!fixed||!result.sixDigits;
+    digits.maxLength=fixed&&!result.sixDigits?12:6;
+    digits.pattern=digits.maxLength===12?'[0-9]{6}|[0-9]{8,12}':'[0-9]{6}';
+    digits.placeholder=digits.maxLength===12?'PIN cũ hoặc mã TV':'6 chữ số';
     $('settingsHelp').textContent=fixed?'Mở trong 15 phút. Quên PIN? Dùng mã cài đặt 6 số từ TV.':'Mã TV có hiệu lực 2 phút. Quyền cài đặt mở trong 15 phút.';
     $('startSetup').hidden=!local;
     $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN':'Đặt PIN cài đặt cố định';
@@ -450,8 +463,6 @@ window.agentView = (() => {
     if (!$('pinEditor').open) $('protectRemote').checked=result.hasPin?result.protected:result.tlsReady;
     $('protectRemote').onchange=()=>{
       const protect=$('protectRemote').checked;
-      $('newPin').pattern='[0-9]{8,12}';
-      $('newPin').placeholder='8–12 chữ số';
       $('protectionHint').textContent=protect?'PIN này mở toàn bộ remote và cài đặt trong 15 phút. Dùng PIN riêng, không dùng PIN mở máy.':'PIN cố định mở cài đặt và bảo trì trong 15 phút. Remote đã ghép đôi có thể điều khiển TV và chạy tác vụ mà không cần PIN.';
     };
     $('protectRemote').onchange();

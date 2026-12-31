@@ -73,7 +73,7 @@
     <button id="useKey" hidden>Mở bằng passkey</button>
     <form id="guardForm">
       <label>PIN bảo vệ<input type="password" inputmode="numeric" id="guardPin" required pattern="[0-9]{8,12}" maxlength="12" autocomplete="off"></label>
-      <button>Mở khóa 15 phút</button>
+      <small id="guardHint"></small><button>Mở khóa 15 phút</button>
     </form>
     <details><summary>Dùng mã một lần từ TV</summary>
       <form id="guardRecovery">
@@ -213,7 +213,7 @@
                 <label><span id="settingsLabel">Trên TV chọn PIN → Mã cài đặt</span>
                   <input id="settingsDigits" type="password" autocomplete="off" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="6 chữ số trên TV">
                 </label>
-                <small id="settingsHelp">Mã TV có hiệu lực 2 phút. Quyền cài đặt mở trong 15 phút.</small>
+                <label id="tvCodeOption" hidden><input type="checkbox" id="useTVCode"> Dùng mã một lần từ TV</label><small id="settingsHelp">Mã TV có hiệu lực 2 phút. Quyền cài đặt mở trong 15 phút.</small>
                 <button class="primary">Mở quyền cài đặt</button>
               </form>
               <button id="lockSettings" hidden>Khóa cài đặt và bảo trì</button>
@@ -230,7 +230,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.16.2</h3>
+            <h3>Cập nhật TV PC · v1.16.3</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -312,8 +312,8 @@
               <form id="pinForm">
                 <label class="switchRow">Bảo vệ toàn bộ remote bằng PIN<input id="protectRemote" type="checkbox" role="switch"></label>
                 <small id="protectionHint">Bật để dùng PIN thay cho mã TV trên iPhone đã ghép đôi. Phiên mở khóa kéo dài 15 phút.</small>
-                <label>PIN riêng cho thiết bị đã ghép đôi<input id="newPin" type="password" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{6,12}" maxlength="12" placeholder="6–12 chữ số"></label>
-                <label>Nhập lại PIN<input id="repeatPin" type="password" inputmode="numeric" autocomplete="new-password" required maxlength="12"></label>
+                <label>PIN riêng cho thiết bị đã ghép đôi<input id="newPin" type="password" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{6}" maxlength="6" placeholder="6 chữ số"></label>
+                <label>Nhập lại PIN<input id="repeatPin" type="password" inputmode="numeric" autocomplete="new-password" required pattern="[0-9]{6}" maxlength="6"></label>
                 <div class="line"><button>Lưu PIN</button><button type="button" id="deletePin" hidden>Xóa PIN</button></div>
               </form>
             </details>
@@ -504,7 +504,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.16.2 · Điều khiển qua Wi-Fi
+    TV PC v1.16.3 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

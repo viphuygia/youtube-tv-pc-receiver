@@ -1,5 +1,11 @@
 # TV PC trên iPhone
 
+## TV PC 1.16.3 · Tự mở khóa bằng PIN 6 số
+
+Sau khi cập nhật, mở khóa bằng PIN cũ đầy đủ. Vào **Máy tính → Cài đặt → Đổi hoặc xóa PIN**, nhập PIN mới đúng 6 chữ số hai lần rồi lưu. Giữ tùy chọn bảo vệ remote nếu muốn khóa toàn bộ ứng dụng. Đổi PIN sẽ gỡ liên kết passkey.
+
+Từ lần sau, remote tự kiểm tra khi nhập số thứ sáu. PIN đúng mở khóa trong 15 phút. Nếu sai, ô PIN tự xóa để nhập lại. Sau 5 lần sai, chờ 15 phút hoặc dùng mã cài đặt một lần từ TV. PIN cũ không tự bị cắt ngắn.
+
 ## TV PC 1.16.2 · Đóng hộp lỗi Imou
 
 Trong **Máy tính → Cửa sổ**, bấm **Tải lại**. Remote kiểm tra hộp lỗi và nút OK trong cùng phiên Windows, kể cả khi không đọc được thông tin tiến trình. Sau khi gửi lệnh đóng, remote kiểm tra lại danh sách. Nếu Windows từ chối, dùng phiên điều khiển màn hình Windows để xử lý. Đóng lỗi có thể kết thúc Imou và ngắt hình camera.
@@ -91,7 +97,7 @@ Mở **Máy tính → Kết nối** trên remote.
 ## TV PC 1.11.0 · Thiết lập nhanh cho iPhone
 
 1. Trên PC, bấm đúp **SETUP-IPHONE.bat** trong thư mục TV PC hoặc tìm **TV PC - Setup iPhone** trong Start Menu sau khi cài. Nếu ứng dụng đang chạy, có thể mở [trang thiết lập trên PC](http://localhost:8547/setup-iphone).
-2. Bấm **Bật HTTPS trên PC**. Kết nối HTTP cũ sẽ ngắt. Nhập PIN riêng 8–12 số hai lần rồi lưu. Giữ dấu chọn để khóa toàn bộ remote. Bỏ chọn nếu chỉ muốn nhập PIN khi mở cài đặt và bảo trì.
+2. Bấm **Bật HTTPS trên PC**. Kết nối HTTP cũ sẽ ngắt. Nhập PIN riêng 6 số hai lần rồi lưu. Giữ dấu chọn để khóa toàn bộ remote. Bỏ chọn nếu chỉ muốn nhập PIN khi mở cài đặt và bảo trì.
 3. Quét mã QR chứng chỉ trên Wi-Fi riêng. Đối chiếu tên và dấu vân tay SHA-256 của chứng chỉ với trang trên PC trước khi cài. Nếu không kiểm tra được hoặc có khác biệt, hãy dừng lại. Làm theo [hướng dẫn Apple về cài hồ sơ](https://support.apple.com/en-us/102400) và [bật tin cậy trên iPhone](https://support.apple.com/en-us/102390).
 4. Quét QR remote mới. Nếu Safari cảnh báo chứng chỉ, dừng lại. Thêm lại vào Màn hình chính, mở biểu tượng mới và chọn **Lấy mã ghép đôi** trên trang thiết lập. Nhập 6 số một lần để ghép thiết bị. Lần mở khóa tiếp theo dùng PIN cố định. Quyền cài đặt hết hạn sau 15 phút.
 
@@ -133,7 +139,7 @@ Các thiết bị ghép đôi dùng chung [cấu hình theo dõi camera và ư�
 
 ## TV PC 1.7.0
 
-- **PIN bảo vệ** khóa PWA, lệnh TV, tác vụ PC, nhật ký và cài đặt. Dùng PIN riêng 8–12 số để mở 15 phút. Nhấn **Khóa** để khóa ngay. PIN bảo trì cũ không tự chuyển thành PIN bảo vệ.
+- **PIN bảo vệ** khóa PWA, lệnh TV, tác vụ PC, nhật ký và cài đặt. Dùng PIN riêng 6 số để mở 15 phút. Nhấn **Khóa** để khóa ngay. PIN bảo trì cũ không tự chuyển thành PIN bảo vệ.
 - **HTTPS** · Đặt chứng chỉ PEM khớp địa chỉ truy cập và được iPhone tin cậy tại `%LOCALAPPDATA%\TV-PC\https\cert.pem`, đặt khóa riêng tương ứng tại `key.pem` cùng thư mục. Khởi động lại TV PC, quét lại QR và ghép đôi qua HTTPS. Không bỏ qua cảnh báo chứng chỉ. Các biến TVPC_TLS_CERT và TVPC_TLS_KEY được ưu tiên nếu đã cấu hình.
 - **Thiết lập** · Mở **Máy tính → Cài đặt** trên iPhone, xác thực bằng **PIN → Mã cài đặt** từ TV một lần. Chọn **Đặt PIN bảo vệ** hoặc **Đổi hoặc xóa PIN**, bật **Bảo vệ toàn bộ remote bằng PIN**, nhập hai lần rồi lưu. Cũng có thể đặt tại http://localhost:8547/remote#pc trên PC đã bật HTTPS.
 - **Tương thích** · HTTP qua LAN chỉ dùng mã một lần khi chưa bật TLS. Khi đã cấu hình TLS, các yêu cầu điều khiển từ LAN phải qua HTTPS. Tự động hóa Windows dùng tệp EXE, CMD, BAT hoặc PS1 trên PC. Chọn lại tệp nếu trước đây nhập chuỗi lệnh kèm tham số.
