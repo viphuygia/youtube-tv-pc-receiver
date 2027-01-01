@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { metrics, inventory, events } from './monitor.ts';
-import { desktop, desktopWindows, applicationProcesses, type DesktopAction } from './desktop.ts';
+import { desktop, windowsRights, desktopWindows, applicationProcesses, type DesktopAction } from './desktop.ts';
 import { installScreenShare } from './screen-share.ts';
 import { displayPhotos, type DisplayPhotos } from './display-photos.ts';
 import { passkeys, type Passkey } from './passkey.ts';
@@ -228,7 +228,7 @@ export function installPcActions(app: Express, options: Options) {
       const sixDigits=saved.maintenancePin?.digits===6;
       if (locked && action==='/list') return res.json({locked:true,registered,lastPair,sixDigits});
       if (locked && !['/agent/settings-unlock','/agent/settings-lock','/agent/unlock','/agent/passkey-login','/agent/passkey-verify'].includes(action))
-        return fail(403,'Mở khóa bằng PIN bảo vệ trong Cài đặt.');
+        return res.status(403).json({locked:true,error:'Phiên đã khóa. Nhập lại PIN bảo vệ.'});
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
         if(command==='apps'||command==='add-app'){
@@ -375,7 +375,8 @@ export function installPcActions(app: Express, options: Options) {
               if(!permitApps)return fail(403,'Cần HTTPS và PIN bảo vệ.');
               const ticket=appChoices.get(owner);
               const target=ticket?.items.get(req.body.id);
-              if(!ticket||ticket.until<=Date.now()||!target||req.body.confirm!==true||
+              if(ticket && ticket.until<=Date.now())return fail(409,'Danh sách tiến trình đã hết hạn. Chọn lại để xác nhận.');
+              if(!ticket||!target||req.body.confirm!==true||
                  req.body.count!==target.keys.length||Object.keys(req.body).length!==3)
                 return fail(409,'Tải lại danh sách và xác nhận đúng số tiến trình.');
               appChoices.delete(owner);
@@ -419,7 +420,8 @@ export function installPcActions(app: Express, options: Options) {
             }
             const set=choices.get(owner);
             const choice=set?.items.get(req.body.id);
-            if(!set||!choice||set.until<=Date.now()|| (choice.dialog ? req.body.confirmError!==true || Object.keys(req.body).length!==2 : Object.keys(req.body).length!==1))
+            if(set && set.until<=Date.now())return fail(409,'Danh sách cửa sổ đã hết hạn. Chọn lại để xác nhận.');
+            if(!set||!choice|| (choice.dialog ? req.body.confirmError!==true || Object.keys(req.body).length!==2 : Object.keys(req.body).length!==1))
               return fail(409,'Hãy tải lại danh sách rồi chọn cửa sổ.');
             set.items.delete(req.body.id);
             const {sent,denied}=await windows(choice.key);
@@ -617,8 +619,10 @@ export function installPcActions(app: Express, options: Options) {
             await manager.request(command,req.body,owner,local);
           if (!readable()) return expired();
           if (command==='jobs') {
+            const rights=await windowsRights();
+            if(!readable())return expired();
             const editUntil=settingsSessions.get(owner)||0;
-            return res.json({...result,registered,passkeyReady,tlsReady:!!options.tlsReady?.()||req.secure,
+            return res.json({...result,rights,registered,passkeyReady,tlsReady:!!options.tlsReady?.()||req.secure,
               protected:!!saved.maintenancePin?.protect,pinAllowed:local||protectedSession(req),
               hasPin:!!saved.maintenancePin,sixDigits,settingsPin:!!(saved.maintenancePin?.settings||saved.maintenancePin?.protect),
               editUntil,editRemaining:Math.max(0,editUntil-Date.now()),

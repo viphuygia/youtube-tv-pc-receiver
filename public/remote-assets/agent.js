@@ -455,6 +455,8 @@ window.agentView = (() => {
     $('startSetup').hidden=!local;
     $('pinTitle').textContent=result.hasPin?'Đổi hoặc xóa PIN':'Đặt PIN cài đặt cố định';
     $('lockNow').hidden=local || !result.protected;
+    $('windowsRights').textContent='Quyền Windows · '+({admin:'Quản trị viên',standard:'Người dùng'}[result.rights]||'Chưa xác định');
+    $('openUpdates').disabled=!result.canEdit||!result.pinAllowed;
     $('secureStatus').textContent=(local?'Trên PC':location.protocol==='https:'?'HTTPS':'HTTP chưa mã hóa')+
       (result.protected?' · PIN bảo vệ đang bật':result.settingsPin?' · Đã đặt PIN cài đặt':' · Chưa bật PIN bảo vệ');
     $('secureHelp').hidden=local || (result.pinAllowed && result.tlsReady);
@@ -569,8 +571,14 @@ window.agentView = (() => {
   $('upgrades').onclick=()=>list('upgrades');
   $('patches').onclick=()=>list('patches');
   $('lookup').onsubmit=e=>{e.preventDefault();list('search');};
-  let windowRevision=0;
+  $('openUpdates').onclick=async()=>{
+    if(!confirm('Mở Windows Update trên PC? Nếu Windows yêu cầu quyền quản trị, hãy xác nhận tại PC.'))return;
+    try{$('updateMessage').textContent=(await call('desktop',{action:'updates'})).note;}
+    catch(e){$('updateMessage').textContent=error(e);}
+  };
+  let windowRevision=0,windowsTimer;
   function clearWindows(){
+    clearTimeout(windowsTimer);
     windowRevision++;
     $('windowRows').replaceChildren();
     $('processRows').replaceChildren();
@@ -579,15 +587,21 @@ window.agentView = (() => {
     $('refreshWindows').disabled=false;
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearWindows();});
-  async function loadWindows(message='',checkDialog=''){
-    clearWindows();
+  async function loadWindows(message='',checkDialog='',automatic=false){
     if(!live||page!=='openWindows'||document.hidden)return;
+    if(automatic){
+      windowRevision++;
+      for(const b of $('openWindows').querySelectorAll('button'))b.disabled=true;
+    }else clearWindows();
     const rev=windowRevision;
     $('refreshWindows').disabled=true;
     $('windowNote').textContent='Đang đọc danh sách…';
     try{
       const {list,processesByApp=[],processStatus}=await call('windows');
       if(rev!==windowRevision)return;
+      $('windowRows').replaceChildren();
+      $('processRows').replaceChildren();
+      $('processNote').textContent='';
       if(checkDialog)message=list.some(item=>item.dialog && item.title===checkDialog)
         ?'Hộp lỗi vẫn còn. Hãy kiểm tra màn hình Windows. Không đóng cửa sổ camera.'
         :'Không còn thấy hộp lỗi. Kiểm tra hình camera ở mục Màn hình.';
@@ -607,6 +621,7 @@ window.agentView = (() => {
             : 'Đóng cửa sổ '+item.app+' trên PC?\n\n'+item.title+'\n\n'+(camera?'Bạn sẽ ngắt màn hình camera. Đây là cửa sổ chính, không phải hộp lỗi.':'Các tab trong cửa sổ này cũng có thể đóng.');
           if(!confirm(question)||rev!==windowRevision)return;
           if(!item.dialog && camera && !confirm('Xác nhận đóng ứng dụng camera '+item.app+'?'))return;
+          clearTimeout(windowsTimer);
           for(const b of $('openWindows').querySelectorAll('button'))b.disabled=true;
           $('refreshWindows').disabled=true;
           try{
@@ -638,6 +653,7 @@ window.agentView = (() => {
             if(!confirm('Buộc dừng '+pids.length+' tiến trình '+app+'.exe?\nPID '+pids.join(', ')+'\n\n'+warning))return;
             if((camera||batch)&&!confirm('Xác nhận tắt ngay '+app+'.exe ('+pids.length+' tiến trình)?'))return;
             if(rev!==windowRevision||document.hidden)return;
+            clearTimeout(windowsTimer);
             for(const b of $('openWindows').querySelectorAll('button'))b.disabled=true;
             $('windowNote').textContent='Đang dừng '+app+'…';
             try{
@@ -653,7 +669,13 @@ window.agentView = (() => {
         $('processRows').append(group);
       }
     }catch(e){if(rev===windowRevision)$('windowNote').textContent=error(e);}
-    finally{if(rev===windowRevision)$('refreshWindows').disabled=false;}
+    finally{
+      if(rev===windowRevision){
+        $('refreshWindows').disabled=false;
+        if(live && page==='openWindows' && !document.hidden)
+          windowsTimer=setTimeout(()=>loadWindows('','',true),30000);
+      }
+    }
   }
   $('refreshWindows').onclick=()=>loadWindows();
   async function show(next) {
@@ -662,9 +684,9 @@ window.agentView = (() => {
     window.radioView.stop();
     page=next;
     closeTools();
-    const selected=Array.from(tools.querySelectorAll('button')).find(b=>b.dataset.page===page);
-    trigger.querySelector('span').textContent=selected?.textContent.trim()||'Công cụ';
-    tools.classList.toggle('selected',!!selected);
+    const selectedTool=Array.from(tools.querySelectorAll('button')).find(b=>b.dataset.page===page);
+    trigger.querySelector('span').textContent=selectedTool?.textContent.trim()||'Công cụ';
+    tools.classList.toggle('selected',!!selectedTool);
     for(const b of tabs) {
       const on=b.dataset.page===page;
       b.setAttribute('aria-pressed',String(on));

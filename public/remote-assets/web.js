@@ -114,6 +114,7 @@ window.webView=(()=>{
   let mouseEpoch=0;
   function endMouse(message=''){
     mouseEpoch++;
+    starting=toggle.disabled=false;
     const old=mouse;
     mouse=gesture=null;
     if(old){
@@ -145,7 +146,7 @@ window.webView=(()=>{
       mouse.poll=setInterval(async()=>{
         if(mouse?.id!==id||mouse.pending)return;
         try{await send('agent/pointer',{op:'status',id});}
-        catch{if(mouse?.id===id)endMouse('Phiên chuột đã dừng.');}
+        catch(e){if(mouse?.id===id)endMouse(e instanceof TypeError?'Mất kết nối với PC. Bật lại chuột để tiếp tục.':e.message);}
       },3000);
       resetIdle(mouse);
       toggle.setAttribute('aria-pressed','true');
@@ -153,7 +154,7 @@ window.webView=(()=>{
       $('mouseTools').hidden=false;
       pointerNote('Đang điều khiển Windows · Esc để dừng');
     }catch(e){if(token===mouseEpoch)pointerNote(e.message);}
-    finally{starting=toggle.disabled=false;}
+    finally{if(token===mouseEpoch)starting=toggle.disabled=false;}
   };
   async function pushMouse(op,x=0,y=0){
     const m=mouse;
@@ -202,6 +203,11 @@ window.webView=(()=>{
   surface.onpointercancel=()=>{gesture=null;};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)endMouse();});
   window.addEventListener('pagehide',()=>endMouse());
+  window.addEventListener('tvpc-resume',()=>{
+    if(!client||$('webPanel').hidden)return;
+    generation++;busy=false;touch=null;
+    request('list');
+  });
   function stop(){
     endMouse();
     generation++;client=null;busy=false;touch=null;

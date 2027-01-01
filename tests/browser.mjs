@@ -149,6 +149,7 @@ try{
  await click('#webTab');
  const webReady=()=>page.waitForSelector('#webPanel:not([aria-busy]) #webOpen:enabled',{visible:true});
  await webReady();
+ assert.equal(await post('agent/pointer',{op:'start',confirm:true}),200);
  page.once('dialog',d=>d.accept());
  await click('#mouseToggle');
  await page.waitForSelector('#mousePad',{visible:true});
@@ -162,9 +163,9 @@ try{
  await waitForMouse('next');
  await click('#tvTab');
  await waitForMouse('stop');
- assert.deepEqual(mouseActions,['start','move 180 120','left','right','double','up','down','next','stop']);
+ assert.deepEqual(mouseActions,['start','stop','start','move 180 120','left','right','double','up','down','next','stop']);
  async function waitForMouse(action){
-   for(let i=0;i<100&&!mouseActions.includes(action);i++)await new Promise(r=>setTimeout(r,50));
+   for(let i=0;i<100&&mouseActions.at(-1)!==action;i++)await new Promise(r=>setTimeout(r,50));
    assert.ok(mouseActions.includes(action),JSON.stringify(mouseActions));
  }
  console.log('PC pointer without a browser page, clicks, scroll, next display and tab exit passed');
@@ -291,6 +292,12 @@ try{
  console.log('390px dashboard: confirmed, cancelled, opened simulated Explorer');
  await click('[data-page=openWindows]');
  await page.waitForSelector('#windowRows .errorWindow button');
+ await page.evaluate(()=>{
+   window.beforeResume=document.querySelector('#windowRows button');
+   window.dispatchEvent(new Event('online'));
+ });
+ await page.waitForFunction(()=>!window.beforeResume.isConnected && document.querySelector('#windowRows button'));
+ assert.deepEqual(runs,['files']);
  assert.equal(await page.$$eval('#windowRows button',buttons=>buttons.map(b=>b.textContent).join()),'Đóng lỗi');
  page.once('dialog',dialog=>dialog.dismiss());
  await click('#windowRows button');
@@ -601,6 +608,17 @@ try{
  console.log('Remote display choice and stop without opening the PC picker passed');
  console.log('Two synthetic displays, 720p/1080p, zoom, auto refresh, clear and stop passed');
  await click('[data-page=preferences]');
+ await page.waitForFunction(()=>document.querySelector('#windowsRights').textContent.includes('·') && !document.querySelector('#openUpdates').disabled);
+ await click('#windowsRights');
+ assert.equal(await post('agent/desktop',{action:'updates',url:'ignored'}),400);
+ page.once('dialog',d=>d.dismiss());
+ await click('#openUpdates');
+ assert.equal(runs.at(-1),'screen1');
+ page.once('dialog',d=>d.accept());
+ await click('#openUpdates');
+ await page.waitForFunction(()=>document.querySelector('#updateMessage').textContent.includes('Windows Update'));
+ assert.equal(runs.at(-1),'updates');
+ console.log('Windows rights and simulated Windows Update confirmation passed');
  await click('#devicePanel summary');
  await page.waitForSelector('#saveKey',{visible:true});
  await page.focus('#saveKey');

@@ -5,7 +5,16 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 
-export type DesktopAction='restart'|'files'|'processes';
+let rights:Promise<string>|undefined;
+export function windowsRights(){
+  if(process.platform!=='win32')return Promise.resolve('unknown');
+  const helper=fileURLToPath(new URL('./bin/TVScreen.exe',import.meta.url));
+  return rights??=promisify(execFile)(helper,['rights'],{windowsHide:true,timeout:4000})
+    .then(({stdout})=>['standard','admin'].includes(stdout.trim())?stdout.trim():'unknown')
+    .catch(()=>{rights=undefined;return 'unknown';});
+}
+
+export type DesktopAction='updates'|'restart'|'files'|'processes';
 type AppProcess={pid:number;key:string;app:string;camera:boolean};
 export async function applicationProcesses(keys?:string[]):Promise<{rows:AppProcess[];ended:number}>{
   if(keys && (!keys.length||keys.length>32||keys.some(k=>!/^[A-F0-9]{64}$/.test(k))))throw Error();
@@ -20,15 +29,15 @@ export async function desktopWindows(key?:string):Promise<{rows:WindowRow[];sent
   const {stdout}=await promisify(execFile)(helper,key?['close-window',key]:['windows'],{windowsHide:true,timeout:8000});
   return JSON.parse(stdout);
 }
-const labels={restart:'Khởi động lại PC',files:'Mở File Explorer',processes:'Mở Task Manager'};
+const labels={updates:'Mở Windows Update',restart:'Khởi động lại PC',files:'Mở File Explorer',processes:'Mở Task Manager'};
 export function launchDesktop(action:DesktopAction) {
   return new Promise<void>((resolve,reject)=>{
     if (process.platform!=='win32') return reject(Error());
     const windows=process.env.SystemRoot!;
-    const program=action==='files'?path.join(windows,'explorer.exe'):
+    const program=action==='files'||action==='updates'?path.join(windows,'explorer.exe'):
       path.join(windows,'System32',action==='restart'?'shutdown.exe':'Taskmgr.exe');
     // Countdown belongs to this process. Never force Windows to close unsaved work.
-    const child=spawn(program,action==='restart'?['/r','/t','0']:[],{stdio:'ignore',windowsHide:action==='restart'});
+    const child=spawn(program,action==='updates'?['ms-settings:windowsupdate']:action==='restart'?['/r','/t','0']:[],{stdio:'ignore',windowsHide:action==='restart'});
     child.once('error',reject);
     if(action==='restart') child.once('exit',code=>code===0?resolve():reject(Error()));
     else child.once('spawn',()=>{child.unref();resolve();});
@@ -83,7 +92,7 @@ export function desktop(run=launchDesktop) {
       timer.unref();
       pending={owner,due,timer,valid};
       note='Chờ khởi động lại';
-    } else if(action==='files'||action==='processes') await execute(action);
+    } else if(action==='files'||action==='processes'||action==='updates') await execute(action);
     else throw Error('Thao tác không hỗ trợ.');
     return status();
   }

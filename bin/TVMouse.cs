@@ -60,7 +60,7 @@ static partial class TVScreen {
     return SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length;
   }
   static int PointerSession(){
-    if(!Unlocked())return 2;
+    if(!Unlocked()){Console.WriteLine("locked");return 2;}
     Application.EnableVisualStyles();
     using(var bar=new Notice())
     using(var ring=new Ring())
@@ -87,7 +87,8 @@ static partial class TVScreen {
       var idle=Stopwatch.StartNew();
       timer.Interval=40;
       timer.Tick+=(o,e)=>{
-        if(idle.ElapsedMilliseconds>60000 || !Unlocked() || GetAsyncKeyState(27)<0){bar.Close();return;}
+        string reason=idle.ElapsedMilliseconds>60000?"idle":!Unlocked(false)?"locked":GetAsyncKeyState(27)<0?"escape":null;
+        if(reason!=null){Console.WriteLine(reason);bar.Close();return;}
         track();
       };
       bar.Shown+=(o,e)=>{
@@ -98,12 +99,17 @@ static partial class TVScreen {
             while(true){
               var line=Console.ReadLine();
               if(line==null||line=="stop")break;
+              string failure="failed";
               bool ok=(bool)bar.Invoke(new Func<bool>(()=>{
-                if(!bar.Visible||!Unlocked()||idle.ElapsedMilliseconds>60000)return false;
+                if(!bar.Visible||idle.ElapsedMilliseconds>60000)return false;
+                if(!Unlocked()){failure="locked";return false;}
+                if(!line.StartsWith("move ") && line!="next" && (Control.ModifierKeys!=Keys.None || Control.MouseButtons!=MouseButtons.None)){
+                  failure="held";return false;
+                }
                 if(!ApplyMouse(line))return false;
                 track();idle.Restart();return true;
               }));
-              Console.WriteLine(ok?"ok":"failed");
+              Console.WriteLine(ok?"ok":failure);
               if(!ok)break;
             }
           }catch{}

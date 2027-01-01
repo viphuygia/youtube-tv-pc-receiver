@@ -246,12 +246,19 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.18.0</h3>
+            <h3>Cập nhật TV PC · v1.18.1</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
             <button id="applyTV" class="primary" hidden>Cập nhật và mở lại TV</button>
             <div id="secureStatus" role="status"></div>
+            <details>
+              <summary id="windowsRights">Quyền Windows</summary>
+              <p>PIN mở khóa remote. Windows vẫn có thể chặn nhấp chuột hoặc đóng ứng dụng chạy với quyền cao hơn.</p>
+              <p>Nếu bản vá cần quyền quản trị, mở Windows Update và xác nhận trên PC.</p>
+              <button id="openUpdates" disabled>Mở Windows Update trên PC</button>
+              <div id="updateMessage" role="status"></div>
+            </details>
             <div id="bootAccess"></div>
             <h3>Khởi động cùng Windows</h3>
             <label>Khi đăng nhập tài khoản này
@@ -520,7 +527,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.18.0 · Điều khiển qua Wi-Fi
+    TV PC v1.18.1 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

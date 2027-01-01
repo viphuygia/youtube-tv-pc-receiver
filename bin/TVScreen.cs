@@ -18,8 +18,8 @@ static partial class TVScreen {
   [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h,int index,System.Text.StringBuilder name,int size,out int needed);
-  static bool Unlocked(){
-    if(!Environment.UserInteractive || GetForegroundWindow()==IntPtr.Zero)return false;
+  static bool Unlocked(bool requireForeground=true){
+    if(!Environment.UserInteractive || (requireForeground && GetForegroundWindow()==IntPtr.Zero))return false;
     var desktop=OpenInputDesktop(0,false,1);
     if(desktop==IntPtr.Zero)return false;
     try{
@@ -53,6 +53,13 @@ static partial class TVScreen {
   [STAThread] static int Main(string[] args){
     try{
       try{SetProcessDpiAwarenessContext(new IntPtr(-4));}catch{SetProcessDPIAware();}
+      if(args.Length==1 && args[0]=="rights"){
+        using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()){
+          var principal=new System.Security.Principal.WindowsPrincipal(identity);
+          Console.WriteLine(principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)?"admin":"standard");
+        }
+        return 0;
+      }
       if(args.Length==1 && args[0]=="mouse")return PointerSession();
       if(args.Length==1 && args[0]=="list"){
         var rows=Screen.AllScreens.Select((s,i)=>new {key=Key(s),number=i+1,width=s.Bounds.Width,height=s.Bounds.Height,primary=s.Primary});

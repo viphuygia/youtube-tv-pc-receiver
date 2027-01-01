@@ -109,6 +109,8 @@
   window.addEventListener('tvpc-lock', lock);
 
   async function api(action, body = {},signal) {
+    if(!signal && ['agent/pointer','list','agent/windows','agent/jobs'].includes(action))
+      signal=AbortSignal.timeout?.(action==='agent/pointer'?8000:20000);
     const response = await fetch('/api/pc/' + action, {
       method: 'POST',signal,keepalive:action==='agent/settings-lock'||(action==='agent/pointer'&&body.op==='stop'), headers: {
         'Content-Type': 'application/json', 'X-TV-PC': '1'
@@ -120,6 +122,7 @@
     }
     if (!response.headers.get('content-type')?.includes('application/json')) throw Error('Hãy cập nhật TV PC trên máy tính.');
     const data = await response.json();
+    if(response.status===403 && data.locked)guard();
     if (!response.ok) throw Object.assign(Error(data.error),{status:response.status});
     return data;
   }
@@ -374,6 +377,8 @@
       guard();
       api('agent/settings-lock').catch(()=>{$('guardError').textContent='Chưa xác nhận khóa trên PC. Kiểm tra kết nối.';});
     }
+  });
+  window.addEventListener('tvpc-resume',()=>{
     if (!document.hidden && $('guard').hidden && !$('pc').hidden) attempt(refresh);
     if (!document.hidden && !$('guard').hidden) api('list').then(d=>{
       if(d.locked)configurePin(d);

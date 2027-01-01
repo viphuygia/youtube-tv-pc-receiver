@@ -3,10 +3,18 @@ import {createInterface} from 'node:readline';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
-export type PointerDriver={send:(command:string)=>Promise<boolean>;stop:()=>void;readonly closed?:boolean};
+export type PointerDriver={send:(command:string)=>Promise<boolean>;stop:()=>void;readonly reason?:string;readonly closed?:boolean};
 export function windowsPointer():PointerDriver{
   const child=spawn(fileURLToPath(new URL('./bin/TVScreen.exe',import.meta.url)),['mouse'],{stdio:['pipe','pipe','ignore']});
   const lines=createInterface({input:child.stdout});
+  const reasons:Record<string,string>={
+    idle:'Chuột đã dừng sau 60 giây không dùng.',
+    escape:'Đã dừng chuột bằng Esc trên PC.',
+    locked:'Không truy cập được màn hình Windows. Kiểm tra khóa màn hình hoặc yêu cầu UAC trên PC.',
+    held:'Hãy thả phím bổ trợ và nút chuột trên PC rồi bật lại chuột.',
+    failed:'Windows không nhận thao tác. Kiểm tra cửa sổ đang chạy với quyền cao hơn.'
+  };
+  let reason='';
   let done=false,reply:((ok:boolean)=>void)|undefined;
   function stop(){
     if(done)return;
@@ -18,20 +26,24 @@ export function windowsPointer():PointerDriver{
   child.once('error',stop);
   child.once('exit',stop);
   child.stdin.on('error',stop);
-  lines.on('line',line=>reply?.(line==='ok'||line==='ready'));
+  lines.on('line',line=>{
+    reason=reasons[line]||'';
+    reply?.(line==='ok'||line==='ready');
+  });
   function send(command:string):Promise<boolean>{
     if(done||reply)return Promise.resolve(false);
     return new Promise(resolve=>{
-      const timeout=setTimeout(stop,command==='start'?5000:1500);
+      const timeout=setTimeout(()=>{reason='Windows phản hồi quá chậm. Bật lại chuột để thử lại.';stop();},command==='start'?5000:1500);
       reply=ok=>{clearTimeout(timeout);reply=undefined;resolve(ok);};
       if(command!=='start')child.stdin.write(command+'\n');
     });
   }
-  return {send,stop,get closed(){return done;}};
+  return {send,stop,get reason(){return reason;},get closed(){return done;}};
 }
 
 export function pointerControl(open:()=>PointerDriver){
   type Session={id:string;owner:string;driver:PointerDriver;valid:()=>boolean;last:number;busy:boolean};
+  let ended:{owner:string;id:string;reason:string}|undefined;
   let current:Session|undefined;
   let watch:ReturnType<typeof setInterval>|undefined;
   function stop(owner?:string){
@@ -39,6 +51,8 @@ export function pointerControl(open:()=>PointerDriver){
     const old=current;
     current=undefined;
     clearInterval(watch);
+    ended={owner:old.owner,id:old.id,reason:old.driver.reason||
+      (Date.now()-old.last>=60000?'Chuột đã dừng sau 60 giây không dùng.':'Phiên chuột đã dừng. Bật lại để tiếp tục.')};
     old.driver.stop();
   }
   function check(){
@@ -51,12 +65,14 @@ export function pointerControl(open:()=>PointerDriver){
     if(!valid())return error('Mở khóa remote bằng PIN trước.');
     let command:string;
     if(op==='start' && body.confirm===true && Object.keys(body).length===2){
-      if(current)return error('Chuột đang được điều khiển. Hãy dừng phiên trước.');
+      if(current && current.owner!==owner)return error('Thiết bị khác đang điều khiển chuột. Hãy chờ phiên đó kết thúc.');
+      stop(owner);
       current={owner,id:randomUUID(),valid,driver:open(),last:Date.now(),busy:false};
       watch=setInterval(check,300);
       watch.unref();
       command='start';
     }else{
+      if(ended && ended.owner===owner && ended.id===id)return error(ended.reason);
       if(!current||owner!==current.owner||current.id!==id)return error('Phiên chuột đã dừng. Bật lại để tiếp tục.');
       if(op==='stop'){stop(owner);return {ok:true};}
       if(op==='status')return {ok:true};
@@ -74,7 +90,7 @@ export function pointerControl(open:()=>PointerDriver){
     session.busy=false;
     if(!ok||current!==session||!valid()||!session.valid()){
       if(current===session)stop();
-      return error('Chuột đã dừng. Kiểm tra Windows đang mở khóa và thử lại.');
+      return error(session.driver.reason||'Chuột đã dừng. Kiểm tra Windows đang mở khóa và thử lại.');
     }
     session.last=Date.now();
     return {ok:true,id:session.id};

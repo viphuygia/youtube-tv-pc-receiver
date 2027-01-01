@@ -63,9 +63,10 @@ function connectWs() {
   const wsUrl = `${protocol}//${window.location.host}/ws`;
 
   try {
-    ws = new WebSocket(wsUrl);
+    const socket=ws=new WebSocket(wsUrl);
 
     ws.onopen = () => {
+      if(ws!==socket)return;
       window.dispatchEvent(new Event('tvpc-camera'));
       document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
       document.getElementById('conn-text').textContent = 'Đã kết nối máy tính';
@@ -73,6 +74,7 @@ function connectWs() {
     };
 
     ws.onclose = () => {
+      if(ws!==socket)return;
       if (!byId('guard').hidden || window.pairNeeded) return;
       document.getElementById('conn-dot').className = 'w-2 h-2 rounded-full bg-amber-400';
       document.getElementById('conn-text').textContent = 'Đang kết nối lại...';
@@ -82,6 +84,7 @@ function connectWs() {
     };
 
     ws.onmessage = (event) => {
+      if(ws!==socket)return;
       try {
         const data = JSON.parse(event.data);
         if(data.type==='navigationError'){(byId('pc').hidden?errorBox:byId('notice')).textContent=data.error;return;}
@@ -226,21 +229,22 @@ function toggleFullscreen() {
 }
 
 // Continuous status sync with PC (polling every 2s as backup for WebSocket)
-let syncing = false;
+let syncing;
 async function syncStatus() {
   if (syncing || pending || document.hidden || !byId('guard').hidden) return;
-  syncing = true;
   const start = revision;
-  const controller = new AbortController();
+  const controller = syncing = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 4500);
   try {
     const r = await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
+    if(syncing!==controller)return;
       if (r.status === 401) {
         window.pairNeeded = true;
         window.dispatchEvent(new Event('tvpc-lock'));
         return;
       }
     const d = await r.json();
+    if(syncing!==controller)return;
     if (d.locked) { window.dispatchEvent(new Event('tvpc-guard')); return; }
     if (!r.ok || typeof d.isStandby !== 'boolean') {
       if (d.error) errorBox.textContent=d.error;
@@ -256,10 +260,10 @@ async function syncStatus() {
     updateStandbyUi(d.isStandby);
     if (d.currentVideo && !d.isStandby) updatePlayingInfo(d.currentVideo);
   } catch {
-    if (start === revision) updateStandbyUi(null);
+    if (syncing===controller && start === revision) updateStandbyUi(null);
   } finally {
     clearTimeout(timeout);
-    syncing = false;
+    if(syncing===controller)syncing=null;
   }
 }
 
@@ -276,11 +280,23 @@ window.addEventListener('DOMContentLoaded', async () => {
 setInterval(() => { if (!window.pairNeeded) syncStatus(); }, 15000);
 
 // Sync immediately when user unlocks iPhone or switches back to Safari
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
+let resumeTimer;
+function resumeRemote(){
+  clearTimeout(resumeTimer);
+  resumeTimer=setTimeout(()=>{
+    if(document.hidden||window.pairNeeded)return;
+    syncing?.abort();
+    syncing=null;
+    const stale=ws;
+    ws=null;
+    stale?.close();
     syncStatus();
-  }
-});
+    window.dispatchEvent(new Event('tvpc-resume'));
+  },100);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeRemote();});
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeRemote();});
+window.addEventListener('online',resumeRemote);
 
 function bind(key,handler,event='click') {
   for(const el of document.querySelectorAll('[data-remote="'+key+'"]')) el.addEventListener(event,handler);

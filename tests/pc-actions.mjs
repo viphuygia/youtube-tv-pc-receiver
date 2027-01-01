@@ -475,6 +475,20 @@ test('Bluetooth tickets expire, bind to the current session and never accept raw
   assert.deepEqual(changes,[['forget','test-11:22']]);
 });
 
+test('only the same phone can replace a stale mouse session',async()=>{
+  const events=[];
+  const control=pointerControl(()=>({send:async cmd=>{events.push(cmd);return true;},stop:()=>events.push('stop')}));
+  const start=owner=>control.run(owner,{op:'start',confirm:true},()=>true);
+  const old=await start('phone');
+  assert.ok((await start('other')).error);
+  const next=await start('phone');
+  assert.notEqual(old.id,next.id);
+  assert.ok((await control.run('phone',{op:'stop',id:old.id},()=>true)).error);
+  assert.ok((await control.run('phone',{op:'left',id:next.id},()=>true)).ok);
+  control.stop();
+  assert.deepEqual(events,['start','stop','start','left','stop']);
+});
+
 test('PC pointer expires after 60 seconds and rejects another device', async()=>{
   const events=[];
   const control=pointerControl(()=>({send:async cmd=>{events.push(cmd);return true;},stop:()=>events.push('stop')}));
