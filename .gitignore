@@ -30,3 +30,4 @@ toggle-fullscreen.ps1
 *.pem
 *.key
 *.pfx
+.tv-library.json*

@@ -880,7 +880,7 @@
 
     if (state.activeModal === 'update') {
       const u = state.updateInfo || {};
-      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.19.0 · Cập nhật từ GitHub'));
+      ui.modalCard.appendChild(el('h2', 'modal-title', '🔄 TV PC v1.20.0 · Cập nhật từ GitHub'));
       ui.modalCard.appendChild(el('p', 'modal-desc', 'Bản Git cập nhật từ nhánh main. Với bộ cài Windows hoặc ZIP portable, tải bản mới từ trang GitHub Releases của dự án.'));
 
       const grid = el('div', 'commit-grid');
@@ -1627,6 +1627,22 @@
     document.addEventListener('pause', reportVideoMetadata, true);
   }
 
+  function visibleClips(){
+    const clips=new Map();
+    for(const node of document.querySelectorAll('a[href*="watch"],[data-video-id],img[src*="/vi"],[style*="ytimg.com/vi"]')){
+      if(!node.getClientRects().length)continue;
+      const url=node.href||node.currentSrc||node.src||node.style.backgroundImage||'';
+      const id=node.dataset.videoId||url.match(/(?:[?&]v=|\/vi(?:_webp)?\/)([\w-]{11})(?![\w-])/)?.[1];
+      if(!id||clips.has(id)||!/^[\w-]{11}$/.test(id))continue;
+      const tile=node.closest('ytlr-tile-renderer,ytlr-video-renderer,ytlr-compact-video-renderer,[role="option"],[role="listitem"],[data-video-id],a[href*="watch"]')||node.parentElement;
+      const title=tile?.querySelector('[class*="title"],[id="video-title"]')?.textContent||
+        tile?.getAttribute('aria-label')||node.alt||tile?.innerText||node.title;
+      clips.set(id,{id,title:(title||'').trim().split('\n')[0].slice(0,140)});
+      if(clips.size>=24)break;
+    }
+    return Array.from(clips.values());
+  }
+  let libraryAt=0;
   function reportVideoMetadata(force = false) {
     const vid = getActiveMedia();
     const mp = getMoviePlayer();
@@ -1648,11 +1664,20 @@
     }
 
     const metaKey = `${videoId}|${title}|${isPlaying}`;
+    if(force || metaKey!==lastReportedMetaKey || Date.now()-libraryAt>=3000){
+      libraryAt=Date.now();
+      const watch=location.hash.includes('/watch')&&!mp?.classList.contains('ad-showing');
+      bridgeSend({type:'library',tiles:visibleClips(),search:location.hash.includes('/search'),
+        home:!location.hash||/^#\/(?:home|browse)?(?:[?]|$)/.test(location.hash),
+        current:watch&&vid?{id:videoId,title,position:vid.currentTime,duration:vid.duration}:null,
+        playing:isPlaying,ended:!!vid?.ended});
+    }
     if (force || metaKey !== lastReportedMetaKey) {
       lastReportedMetaKey = metaKey;
       bridgeSend({ type: 'video_meta', videoId, title, isPlaying, position:vid?.currentTime });
     }
   }
+  document.addEventListener('ended',e=>{if(e.target===getActiveMedia())reportVideoMetadata(true);},true);
 
   // Fallback poller every 400ms to catch TV JS updates + DOM removal recovery
   setInterval(() => {

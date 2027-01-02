@@ -1,13 +1,13 @@
 {
   "name": "youtube-tv-pc-receiver",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "description": "Turn any Windows PC into a YouTube Smart TV Cast Receiver with DIAL/SSDP, Google Lounge, QR Remote, and Multi-Monitor Support",
   "private": true,
   "type": "module",
   "scripts": {
     "host": "node --import tsx server.ts",
     "build:remote": "node build-remote.mjs",
-    "test:pc": "node --import tsx --test tests/pc-actions.mjs tests/agent.mjs tests/setup.mjs",
+    "test:pc": "node --import tsx --test tests/pc-actions.mjs tests/agent.mjs tests/setup.mjs tests/hub.mjs",
     "portable": "npm run build:remote && npm run build && node portable.mjs",
     "dev": "tsx server.ts",
     "build": "vite build",

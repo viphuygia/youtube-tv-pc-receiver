@@ -19,6 +19,8 @@
   <script defer src="/remote-assets/screens.js"></script>
   <link rel="stylesheet" href="/remote-assets/compact.css">
   <link rel="stylesheet" href="/remote-assets/web.css">
+  <link rel="stylesheet" href="/remote-assets/hub.css">
+  <script defer src="/remote-assets/hub.js"></script>
   <script defer src="/remote-assets/web.js"></script>
   <script defer src="/remote-assets/panel.js"></script>
   <script defer src="/remote-assets/wireless.js"></script>
@@ -263,7 +265,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.19.0</h3>
+            <h3>Cập nhật TV PC · v1.20.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -380,6 +382,18 @@
         </section>
       </div>
       <div id="actions">
+      <section id="launchPanel">
+        <div class="hubHead"><h3>Ứng dụng</h3><button id="launchRefresh">Tải lại</button></div>
+        <div id="appGrid"></div>
+        <details id="allApps"><summary>Quản lý ứng dụng</summary>
+          <input type="search" id="appFilter" placeholder="Tìm Imou, Yoosee, VLC…" aria-label="Tìm ứng dụng">
+          <div id="appResults"></div>
+          <small>Chỉ hiện ứng dụng được hỗ trợ trong Program Files. Với ứng dụng khác, thêm tác vụ từ PC.</small>
+        </details>
+        <div id="launchNote" role="status"></div>
+        <div class="hubHead"><strong id="quickHealth"></strong><button id="checkNetwork">Wi-Fi &amp; Bluetooth</button></div>
+        <small id="quickNetwork"></small>
+      </section>
       <section id="desktopPanel">
         <div class="line"><b>Windows</b><small id="uptime"></small></div>
         <div id="desktopTools" hidden>
@@ -465,6 +479,21 @@
       <button type="submit">Tìm</button>
     </form>
     <p id="voiceNote" role="status"></p>
+    <section id="mediaHub" hidden>
+      <div id="clipInfo" hidden>
+        <div class="hubHead"><img id="cover" alt="" referrerpolicy="no-referrer"><strong id="clipName"></strong><button id="love" aria-label="Yêu thích">☆</button></div>
+        <div class="hubHead" id="seekLine"><span id="elapsed"></span><input id="scrub" type="range" min="0" aria-label="Tua video"><span id="duration"></span></div>
+      </div>
+      <nav id="modeBar" aria-label="Chế độ YouTube">
+        <button data-view="pad">Điều khiển</button><button data-view="tiles">Khám phá</button><button data-view="queue">Hàng đợi</button>
+      </nav>
+      <div id="browse" hidden>
+        <div class="hubHead"><select id="collection" aria-label="Danh sách video"><option value="tiles">Gợi ý trên TV</option><option value="recent">Xem gần đây</option><option value="stars">Yêu thích</option><option value="queue">Hàng đợi</option></select><button id="videoRefresh">Tải lại</button></div>
+        <div id="queueTools" class="hubHead" hidden><label><input id="autoNext" type="checkbox"> Tự phát tiếp</label><button id="playNext">Phát tiếp ›</button></div>
+        <div id="clipRows"></div><button id="clearRecent" hidden>Xóa lịch sử</button>
+      </div>
+      <p id="mediaNote" role="status"></p>
+    </section>
     <div id="directionPad" role="group" aria-label="Điều hướng YouTube TV">
       <button data-tv-key="ArrowUp" aria-label="Lên"><svg viewBox="0 0 24 24"><path d="M5 16l7-7 7 7"/></svg></button>
       <button data-tv-key="ArrowLeft" aria-label="Trái"><svg viewBox="0 0 24 24"><path d="M16 5l-7 7 7 7"/></svg></button>
@@ -540,11 +569,16 @@
         <button id="saveLevel">Lưu mức hiện tại</button>
       </div>
       <p id="saveLevelNote" role="status"></p>
+      <details id="tvModes"><summary>Chế độ xem &amp; hẹn giờ</summary>
+        <div class="hubHead"><button id="nightMode">Ban đêm</button><button id="showMode">Giải trí</button></div>
+        <div class="hubHead"><label for="sleepTV">Tự ẩn TV</label><select id="sleepTV"><option value="0">Tắt</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option><option value="90">90 phút</option><option value="120">120 phút</option></select></div>
+        <small id="timerNote" role="status"></small>
+      </details>
     </section>
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.19.0 · Điều khiển qua Wi-Fi
+    TV PC v1.20.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

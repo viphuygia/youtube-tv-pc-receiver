@@ -329,6 +329,7 @@ window.agentView = (() => {
     try {
       const d=await call('metrics');
       const ram=(1-d.free/d.total)*100;
+      $('quickHealth').textContent='CPU '+fmt(d.cpu,'%')+' · RAM '+fmt(ram,'%');
       const gpu=d.gpu[0];
       windows=d.windows||[];
       if (document.activeElement!==$('watchApp')) renderApps();
@@ -679,6 +680,7 @@ window.agentView = (() => {
   }
   $('refreshWindows').onclick=()=>loadWindows();
   async function show(next) {
+    window.appHub.stop();
     clearWindows();
     window.screenView.stop();
     window.radioView.stop();
@@ -706,6 +708,7 @@ window.agentView = (() => {
         fillSettings(state);
       }
       if (page==='wireless') window.radioView.start(call);
+      if (page==='actions') window.appHub.start(call);
       if (page==='snapshots') window.screenView.start(call);
       if (page==='openWindows') await loadWindows();
       if (page==='stats'||page==='storage') await inventory();
@@ -720,6 +723,7 @@ window.agentView = (() => {
   tabs.forEach(b=>b.onclick=()=>show(b.dataset.page));
   let interval;
   function stop() {
+    window.appHub.stop();
     closeTools();
     clearWindows();
     window.screenView.stop();

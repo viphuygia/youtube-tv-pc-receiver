@@ -13,6 +13,7 @@ import { passkeys, type Passkey } from './passkey.ts';
 import {wireless,windowsRadio} from './wireless.ts';
 import { maintenance } from './maintenance.ts';
 import {pointerControl,windowsPointer} from './pointer.ts';
+import {launcher,type AppPrefs} from './launcher.ts';
 
 const controls = ['mute','unMute','play','pause','setVolume'] as const;
 type Control = typeof controls[number];
@@ -26,10 +27,12 @@ type CameraSettings = {
   watch?: { revision:number; app:string; screens:number };
   recording?: { revision:number; drive:string; streams:number; bitrate:number };
 };
-type Config = { camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; digits?:number; version?:2; protect?:boolean;settings?:boolean};
+type Config = { launcher?:AppPrefs; camera?:CameraSettings; maintenancePin?: {salt:string; digest:string; digits?:number; version?:2; protect?:boolean;settings?:boolean};
   pinAttempts?:number[]; devices: { key: string; expires: number; secure?:boolean; credential?:Passkey; label?:string }[]; tasks: Task[] };
 type Activity = { name: string; time: number; state: string; output: string };
 type Options = {
+  launcherDriver?:Parameters<typeof launcher>[2];
+  library?:(body:Record<string,unknown>)=>unknown;
   config: string;
   openScreenPicker?:()=>Promise<void>;
   displays?:DisplayPhotos;
@@ -119,6 +122,7 @@ export function installPcActions(app: Express, options: Options) {
   let saved: Config = fs.existsSync(options.config)
     ? JSON.parse(fs.readFileSync(options.config, 'utf8')) : { devices: [], tasks: [] };
   let nextPicker=0;
+  const launch=launcher(()=>saved.launcher||{},launcher=>persist({...saved,launcher}),options.launcherDriver);
   const sharing=installScreenShare(app,()=>!!saved.maintenancePin?.protect);
   const photos=displayPhotos(options.displays);
   const load = (): Config => ({ ...saved, devices: [...saved.devices], tasks: [...saved.tasks] });
@@ -231,6 +235,23 @@ export function installPcActions(app: Express, options: Options) {
         return res.status(403).json({locked:true,error:'Phiên đã khóa. Nhập lại PIN bảo vệ.'});
       if (action.startsWith('/agent/')) {
         const command = action.slice(7);
+        if(command==='launcher'){
+          const permitted=()=>writable()&&(local||!!saved.maintenancePin?.protect&&protectedSession(req)&&req.secure);
+          if(!permitted())return fail(403,'Mở khóa bằng PIN bảo vệ qua HTTPS để quản lý ứng dụng.');
+          try{
+            const result=await launch(req.body,permitted);
+            return permitted()?res.json(result):expired();
+          }catch(e){
+            if(e instanceof Error && !('code' in e))return fail(409,e.message);
+            return fail(409,'Windows không thực hiện được. Kiểm tra cửa sổ, quyền và trạng thái ứng dụng.');
+          }
+        }
+        if(command==='library'){
+          if(!readable()||(!local&&!protectedSession(req)))return fail(403,'Cần ghép đôi qua HTTPS.');
+          if(!options.library)return fail(503,'Hãy cập nhật TV PC.');
+          try{return res.json(options.library(req.body));}
+          catch(e){return fail(400,(e as Error).message);}
+        }
         if(command==='apps'||command==='add-app'){
           const allowed=()=>writable()&&(local||(!!saved.maintenancePin?.protect&&protectedSession(req)));
           if(!allowed())return fail(403,'Cần HTTPS và PIN bảo vệ để thêm ứng dụng.');

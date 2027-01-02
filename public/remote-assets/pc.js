@@ -23,6 +23,7 @@
   };
   function guard() {
     if (!$('guard').hidden) return;
+    window.mediaHub.stop();
     window.webView.stop();
     window.agentView.stop();
     if (ws) ws.close();
@@ -87,6 +88,7 @@
   }
 
   function lock() {
+    window.mediaHub.stop();
     window.webView.stop();
     window.agentView.stop();
     $('guard').hidden=true;
@@ -358,6 +360,7 @@
   $('forget').onclick = () => attempt(async () => { await api('forget'); location.reload(); });
   $('reload').onclick = () => attempt(refresh);
   function tab(pc,web=false) {
+    window.mediaHub.stop();
     if (!pc) window.agentView.stop();
     if(web)window.webView.start(api);
     else window.webView.stop();
@@ -368,6 +371,7 @@
     $('pcTab').setAttribute('aria-pressed', String(pc));
     history.replaceState(null, '', location.pathname + (pc ? '#pc' : web?'#web':''));
     if (pc) attempt(refresh);
+    if(!pc&&!web)window.mediaHub.start(api);
   }
   $('pcTab').onclick = () => tab(true);
   $('webTab').onclick = () => tab(false,true);

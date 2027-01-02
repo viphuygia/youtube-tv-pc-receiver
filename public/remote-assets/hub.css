@@ -1,0 +1,44 @@
+.hubHead,#modeBar,#clipRows>div,#clipRows>div>button:first-child{display:flex;align-items:center;gap:9px}
+.hubHead{justify-content:space-between}
+#mediaHub,#tvModes,#launchPanel{margin:10px 0;color:#e6eefb;font-size:14px}
+#mediaHub button,#tvModes button,#launchPanel button{color:#ffafbe;font-weight:650;min-height:44px;padding:0 6px;border-radius:12px}
+#modeBar{padding:4px;background:#141c2c;border-radius:15px;gap:3px}
+#mediaHub #modeBar button{flex:1;white-space:nowrap;color:#b7c7dc;font-size:clamp(11px,3.25vw,14px);padding:0 2px;min-height:38px}
+#mediaHub #modeBar [aria-pressed=true]{background:#33415b;color:white}
+#mediaHub img{width:28%;aspect-ratio:16/9;object-fit:cover;border-radius:9px;background:#202a3c}
+#clipInfo{margin:12px 0}
+#clipName,#clipRows span{flex:1;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#mediaHub #love,#clipRows>div>button:not(:first-child){color:#ffd57b;font-size:23px;min-width:40px}
+#seekLine{margin:6px 0;font-size:12px;font-variant-numeric:tabular-nums;color:#bfcbde}
+#scrub{flex:1;min-width:0;accent-color:#fc2446;height:30px}
+#browse{padding:10px 0}
+#clipRows{max-height:42svh;overflow:auto;overscroll-behavior:contain}
+#clipRows>div{gap:0;border-bottom:1px solid #202a3c;padding:6px 0}
+#clipRows>div>button:first-child{flex:1;text-align:left;font-size:13px;color:white;min-width:0;padding:0}
+#clipRows>div>button:last-child{color:#87dce9}
+#mediaHub small,#launchPanel small,#tvModes small{display:block;color:#aebed6;font-size:12px;font-weight:500}
+#tvModes summary,#launchPanel summary{padding:13px 0;font-weight:650;cursor:pointer}
+#mediaHub select,#tvModes select,#launchPanel select,#launchPanel input{background:#151e30;border:1px solid #30405c;color:white;border-radius:12px;font-size:16px;padding:9px;min-height:44px;max-width:100%}
+#tvModes .hubHead button,#launchPanel .appTools button{background:#1a2539;color:#e0eafe;flex:1}
+#tvModes .hubHead{margin-bottom:10px}
+#launchPanel{border-bottom:1px solid #263044;padding-bottom:10px}
+#appGrid,.appTools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#appGrid{min-height:100px;align-items:center}
+#appGrid:empty::before{content:"Đang tải ứng dụng…";grid-column:1/-1;color:#aebed6}
+#remoteTV:has(#clipInfo:not([hidden])) #nowPlaying{display:none}
+#launchPanel #appGrid button{display:grid;justify-items:center;background:#141d2e;color:white;gap:6px;padding:12px 4px;font-size:13px;overflow-wrap:anywhere}
+#appGrid img{width:32px;height:32px}
+#appGrid button span{display:grid;place-items:center;width:32px;height:32px;background:#284368;color:#99e2ff;border-radius:10px;font-size:18px}
+#launchPanel button,#sections button{scroll-margin-top:86px}
+#appGrid:has(>button:only-child){grid-template-columns:1fr}
+#launchPanel #appGrid button:only-child{grid-template-columns:40px 1fr auto;padding:13px;text-align:left;justify-items:start;border:1px solid #293952;align-items:center}
+#launchPanel #appGrid:has(>button:only-child){min-height:62px}
+#launchPanel #appGrid [data-live=true] small{color:#65e2bc}
+#appGrid b{max-width:100%}
+#launchPanel .appTools{grid-template-columns:repeat(2,minmax(0,1fr))}
+#launchPanel .appTools select{grid-column:1/-1}
+#launchPanel details{background:transparent;padding:0;margin:5px 0}
+#launchPanel details details{border-top:1px solid #28364b}
+#launchNote,#mediaNote,#clipRows,#quickHealth{color:#b3c9de;font-size:13px;line-height:1.5}
+#appFilter{width:100%}
+#directionPad[hidden],#mediaHub [hidden]{display:none}

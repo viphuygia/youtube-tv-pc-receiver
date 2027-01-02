@@ -61,6 +61,7 @@ static partial class TVScreen {
         return 0;
       }
       if(args.Length==1 && args[0]=="mouse")return PointerSession();
+      if(args.Length>0 && args[0]=="catalog")return AppCommand(args);
       if(args.Length==1 && args[0]=="list"){
         var rows=Screen.AllScreens.Select((s,i)=>new {key=Key(s),number=i+1,width=s.Bounds.Width,height=s.Bounds.Height,primary=s.Primary});
         Console.Write(new JavaScriptSerializer().Serialize(rows));

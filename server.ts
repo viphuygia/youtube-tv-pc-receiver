@@ -77,7 +77,14 @@ app.use((req, res, next) => {
 // Handle body formats
 app.use(express.json({limit:'32kb'}));
 app.use(express.urlencoded({ extended: true }));
+import {createLibrary} from './library.ts';
+const library=createLibrary(path.join(__dirname,'.tv-library.json'),{
+  ready:()=>!isStandby && tvPageActive && cdpWs?.readyState===WebSocket.OPEN,
+  send:command=>sendToTvOverlay({type:'control',...command}),
+  hide:async()=>{if(!isStandby)await enterStandbyMode('Hẹn giờ');}
+});
 const paired = installPcActions(app, {
+  library:library.request,
   tlsReady:()=>secureRemote,
   cameraChanged:()=>broadcastControl({action:'cameraChanged'}),
   requireTLS:!!process.env.TVPC_TLS_CERT || !!process.env.TVPC_TLS_KEY || useLocalCert,
@@ -689,6 +696,7 @@ async function pushCdpStateSync() {
 
 async function handleTvOverlayMessage(msg: any) {
   if (!msg || typeof msg !== 'object') return;
+  if(msg.type==='library'){library.report(msg);return;}
 
   if (msg.type === 'volume_change') {
     if (typeof msg.volume === 'number' && !(msg.muted && msg.volume===0)) {

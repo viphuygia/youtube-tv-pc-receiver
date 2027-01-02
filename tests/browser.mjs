@@ -51,7 +51,16 @@ try{
  app.post('/api/pc/agent/inventory',(_,res)=>res.json({at:Date.now(),screens:[],gpus:[],apps:[],volumes:[],physical:[]}));
  let monitors=[];
  const mouseActions=[];
+ const mediaCalls=[];
+ const launches=[];
  const receiver=installPcActions(app,{config:path.join(dir,'config.json'),settings:async()=>({}),
+   launcherDriver:{list:async()=>({rows:[{id:'imou_en',name:'Imou',running:false,window:false,camera:true,icon:''}],screens:[]}),
+     run:async(id,op)=>{launches.push([id,op]);return 'started';}},
+   library:body=>{
+     mediaCalls.push(body);
+     const sample={id:'abcdef12345',title:'Cần Giờ',position:64,duration:300};
+     return {tiles:[sample],stars:[],queue:body.op==='queue'?[sample]:[],recent:[],now:null,autoplay:true};
+   },
    pointer:()=>({send:async cmd=>{mouseActions.push(cmd);return true;},stop:()=>mouseActions.push('stop')}),
    displays:{list:async()=>monitors,photo:async(key,height)=>{
      runs.push(key);assert.equal(height,720);
@@ -142,7 +151,11 @@ try{
  await page.waitForSelector('#workspace',{visible:true});
  assert.equal(attempts,2);
  console.log('Six-digit auto unlock, invalid PIN retry and single submission passed');
- const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s);};
+ const click=async s=>{
+   await page.waitForSelector(s,{visible:true});
+   await page.$eval(s,el=>{if(el.getBoundingClientRect().top<75)el.scrollIntoView({block:'center'});});
+   await page.click(s);
+ };
  if(process.env.TV_PREVIEW)await page.screenshot({path:'dist-server/ui-pc.png'});
  for(const url of ['file:///C:/test','javascript:void(0)','https://example.com@127.0.0.1','http://localhost','http://[::1]','http://0x7f000001','https://user:pass@demo.test','http://demo.test:8547'])
    assert.equal(webAddress(url),undefined);
@@ -341,6 +354,15 @@ try{
    ws={readyState:1,send:s=>window.out.push(JSON.parse(s).action==="tvKey"?JSON.parse(s).value:JSON.parse(s).action),close(){}};
  });
  await page.evaluate(()=>syncAudio({volume:40,defaultVolume:35}));
+ await page.setRequestInterception(true);
+ page.on('request',r=>r.url().startsWith('https://i.ytimg.com/')?r.abort():r.continue());
+ await click('[data-view=tiles]');
+ await page.waitForSelector('#clipRows button');
+ assert.equal(await page.$eval('#directionPad',e=>e.hidden),true);
+ await click('#clipRows button:last-child');
+ await page.waitForFunction(()=>document.querySelector('[data-view=queue]').textContent.includes('1'));
+ assert.ok(mediaCalls.some(x=>x.op==='queue'&&x.id==='abcdef12345'));
+ await click('[data-view=pad]');
  assert.equal(await page.$eval('#savedLevel',el=>el.textContent),'35%');
  page.once('dialog',dialog=>dialog.accept());
  await click('#saveLevel');
@@ -456,6 +478,12 @@ try{
  assert.deepEqual(await tv.evaluate(()=>window.keys),keys.map((key,i)=>[key,[38,39,40,37,13,27][i],true]));
  console.log('TV key allowlist, tap, hold and Chrome dispatch passed');
  await tv.addScriptTag({path:'public/tv-overlay.js'});
+ await tv.evaluate(()=>{
+   const a=document.createElement('a');a.href='/watch?v=abcdefghijk';a.textContent='Gợi ý từ TV';
+   document.body.append(a);
+   document.dispatchEvent(new Event('pause'));
+ });
+ await tv.waitForFunction(()=>messages.some(m=>m.type==='library'&&m.tiles.some(x=>x.id==='abcdefghijk'&&x.title==='Gợi ý từ TV')));
  await tv.evaluate(()=>{
    window.send=(action,value)=>__ytTvReceive({type:'control',action,value});
    __ytTvReceive({type:'stateSync',automationSettings:{defaultVolume:47,collapseOnZeroVolume:true}});
@@ -606,6 +634,10 @@ try{
    await click('#appCatalog summary');
    await click('#appChoices button');
    await page.waitForFunction(()=>document.querySelector('#tasks').textContent.includes('Máy tính bỏ túi'));
+   await page.waitForFunction(()=>document.querySelector('#appGrid').childElementCount>0);
+   await click('#appGrid button');
+   await page.waitForFunction(()=>document.querySelector('#launchNote').textContent.includes('Đã gửi'));
+   assert.deepEqual(launches,[['imou_en','open']]);
  }
  await click('[data-page=snapshots]');
  await page.waitForFunction(()=>document.querySelector('#sources').textContent.includes('Màn hình 2'));

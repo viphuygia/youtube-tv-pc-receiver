@@ -352,7 +352,7 @@ test('HTTPS protection PIN, secure pairing, persistent lockout, recovery and rev
   assert.equal((await post('list')).locked,true);
   const beginMouse=()=>post('agent/pointer',{op:'start',confirm:true});
   assert.equal((await beginMouse()).status,403);
-  for (const route of ['run','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera','agent/screens','agent/open-share','agent/snapshot'])
+  for (const route of ['run','agent/launcher','agent/library','agent/events','agent/jobs','agent/save-preferences','agent/metrics','agent/startup','agent/camera','agent/save-camera','agent/screens','agent/open-share','agent/snapshot'])
     assert.equal((await post(route)).status,403);
   assert.equal((await unlock(pin)).status,200);
   assert.equal((await post('agent/jobs')).canEdit,true);

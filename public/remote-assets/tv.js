@@ -490,6 +490,7 @@ bind('toggleStandby', ()=>{ toggleStandby(); });
     input.blur();
     note('');
     sendControl('tvSearch',value);
+    window.mediaHub?.search();
   };
   input.oninput=()=>{cancel();note('');};
   function leave(){
