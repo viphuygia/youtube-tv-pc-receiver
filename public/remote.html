@@ -90,7 +90,7 @@
   </nav>
   <section id="webPanel" hidden aria-label="Trình duyệt trên TV">
     <section id="pcMouse">
-      <div class="webLine"><h2>Chuột PC</h2><button id="mouseToggle" aria-pressed="false">Bật chuột</button></div>
+      <div class="webLine"><h2>Chuột &amp; bàn phím</h2><button id="mouseToggle" aria-pressed="false">Bật</button></div>
       <p id="mouseNote" role="status"></p>
       <div id="mouseTools" hidden>
         <div id="mousePad">Rê một ngón để di chuyển<br>Chạm để nhấp</div>
@@ -100,6 +100,23 @@
         <div class="webControls">
           <button data-mouse="up">↑ Cuộn</button><button data-mouse="down">↓ Cuộn</button><button data-mouse="next">Đổi màn hình</button>
         </div>
+        <div class="pcKeys">
+          <button id="keyboardToggle" aria-expanded="false" aria-controls="keyboardForm">Bàn phím</button>
+          <button data-pckey="Left" aria-label="Sang trái">←</button>
+          <button data-pckey="Up" aria-label="Lên">↑</button>
+          <button data-pckey="Down" aria-label="Xuống">↓</button>
+          <button data-pckey="Right" aria-label="Sang phải">→</button>
+          <button data-pckey="Escape">Esc</button><button data-pckey="Tab">Tab</button>
+          <button data-pckey="Space">Space</button><button data-pckey="Backspace" aria-label="Xóa lùi">⌫</button>
+          <button data-pckey="Enter">Enter</button>
+        </div>
+        <form id="keyboardForm" hidden>
+          <div class="webInput">
+            <input id="pcText" aria-label="Văn bản gửi tới PC" placeholder="Nhập vào ô đã chọn trên PC" autocomplete="off" autocapitalize="none" enterkeyhint="send" maxlength="512" required>
+            <button id="sendPCText">Gửi</button>
+          </div>
+        </form>
+        <p id="keyboardNote" role="status"></p>
       </div>
     </section>
     <div class="webLine"><h2>Mở trang trên TV</h2><button id="webRefresh">Tải danh sách</button></div>
@@ -246,7 +263,7 @@
               <div id="deviceNote" role="status"></div>
             </details>
             <button id="reloadSettings">Đồng bộ lại từ PC</button>
-            <h3>Cập nhật TV PC · v1.18.1</h3>
+            <h3>Cập nhật TV PC · v1.19.0</h3>
             <button id="checkTV" class="primary">Kiểm tra cập nhật</button>
             <div id="updateTVNote" role="status"></div>
             <a id="downloadTV" hidden href="https://github.com/viphuygia/youtube-tv-pc-receiver/releases/latest" target="_blank" rel="noopener">Tải bản mới trên PC ↗</a>
@@ -527,7 +544,7 @@
   </main>
 
   <footer class="text-center py-3 text-[10px] text-slate-500 font-mono">
-    TV PC v1.18.1 · Điều khiển qua Wi-Fi
+    TV PC v1.19.0 · Điều khiển qua Wi-Fi
   </footer>
 
   <script src="/remote-assets/tv.js"></script>

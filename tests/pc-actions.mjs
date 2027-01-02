@@ -475,6 +475,24 @@ test('Bluetooth tickets expire, bind to the current session and never accept raw
   assert.deepEqual(changes,[['forget','test-11:22']]);
 });
 
+test('keyboard requires consent, current owner, single line and allowlisted keys',async()=>{
+  const events=[];
+  const control=pointerControl(()=>({send:async cmd=>{events.push(cmd);return true;},stop:()=>{}}));
+  const send=(body,owner='phone')=>control.run(owner,body,()=>true);
+  const old=await send({op:'start',confirm:true});
+  assert.ok((await send({op:'key',id:old.id,key:'Tab'})).error);
+  const {id}=await send({op:'start',confirm:true,keyboard:true});
+  for(const text of ['', 'a\nb','\t','\0','x'.repeat(513),'\ud800'])
+    assert.ok((await send({op:'text',id,text})).error);
+  for(const key of ['Control','Win','Alt','Enter\nstop','F4'])
+    assert.ok((await send({op:'key',id,key})).error);
+  assert.ok((await send({op:'key',id,key:'Enter'},'other')).error);
+  assert.ok((await send({op:'text',id,text:'Việt'.normalize('NFD')})).ok);
+  control.stop();
+  assert.ok((await send({op:'key',id,key:'Enter'})).error);
+  assert.deepEqual(events,['start','start','text '+Buffer.from('Việt').toString('base64')]);
+});
+
 test('only the same phone can replace a stale mouse session',async()=>{
   const events=[];
   const control=pointerControl(()=>({send:async cmd=>{events.push(cmd);return true;},stop:()=>events.push('stop')}));

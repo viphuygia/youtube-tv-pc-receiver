@@ -161,9 +161,26 @@ try{
  await page.touchscreen.tap(area.left+15,area.top+15);
  for(const action of ['right','double','up','down','next'])await click('[data-mouse='+action+']');
  await waitForMouse('next');
+ const pcKeys=['Left','Up','Down','Right','Escape','Tab','Space','Backspace','Enter'];
+ for(const key of pcKeys){
+   await click('[data-pckey='+key+']');
+   await waitForMouse('key '+key);
+ }
+ await click('#keyboardToggle');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'pcText');
+ const phrase='Điện thoại của tôi 🌿';
+ await page.keyboard.sendCharacter(phrase);
+ await click('#sendPCText');
+ await page.waitForFunction(()=>document.querySelector('#pcText').value==='');
+ await page.focus('#pcText');
+ await page.keyboard.sendCharacter('chưa gửi');
+ await click('#keyboardToggle');
+ await page.waitForSelector('#keyboardForm[hidden]');
  await click('#tvTab');
  await waitForMouse('stop');
- assert.deepEqual(mouseActions,['start','stop','start','move 180 120','left','right','double','up','down','next','stop']);
+ assert.equal(await page.$eval('#pcText',e=>e.value),'');
+ assert.deepEqual(mouseActions,['start','stop','start','move 180 120','left','right','double','up','down','next',
+   ...pcKeys.map(k=>'key '+k),'text '+Buffer.from(phrase).toString('base64'),'stop']);
  async function waitForMouse(action){
    for(let i=0;i<100&&mouseActions.at(-1)!==action;i++)await new Promise(r=>setTimeout(r,50));
    assert.ok(mouseActions.includes(action),JSON.stringify(mouseActions));

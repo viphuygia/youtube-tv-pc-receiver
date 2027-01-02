@@ -34,5 +34,13 @@
 #pcMouse .webControls { margin:8px 0 0; }
 #webPanel [data-mouse] { padding:0 5px; }
 #webPanel [data-mouse=next] { color:#80e3f5; }
+.pcKeys { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-top:10px; }
+#webPanel .pcKeys button { padding:0; background:#1a2335; }
+#webPanel .pcKeys button:active { background:#405270; }
+#webPanel .pcKeys button:nth-child(-n+5):not(:first-child) { font-size:21px; }
+#webPanel #keyboardToggle,.pcKeys [data-pckey=Space] { grid-column:span 2; }
+#webPanel #keyboardToggle,#webPanel #sendPCText { color:#80e3f5; }
+#webPanel #keyboardToggle[aria-expanded=true] { background:#164153; }
+#keyboardNote:not(:empty) { color:#afc4de; font-size:13px; margin-top:8px; }
 #webPanel #webPad { display:block; width:100%; aspect-ratio:16/9; user-select:none; -webkit-user-select:none; touch-action:none; color:#b7c5de; border:1px solid #354059; background:radial-gradient(#35435d 1px,transparent 1px) 0 0/14px 14px,#101726; }
 @media(max-width:365px){ #webPanel button { font-size:12px; padding:0 6px; } #webPanel h2 { font-size:17px; } }

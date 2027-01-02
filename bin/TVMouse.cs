@@ -4,12 +4,24 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Diagnostics;
 using System.Linq;
+using System.Windows.Automation;
 
 static partial class TVScreen {
   [StructLayout(LayoutKind.Sequential)]
   struct Input {
     public uint type;
-    public MouseData mouse;
+    public Payload data;
+  }
+  [StructLayout(LayoutKind.Explicit)]
+  struct Payload {
+    [FieldOffset(0)] public MouseData mouse;
+    [FieldOffset(0)] public KeyData key;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct KeyData {
+    public ushort vk,scan;
+    public uint flags,time;
+    public UIntPtr extra;
   }
   [StructLayout(LayoutKind.Sequential)]
   struct MouseData {
@@ -50,14 +62,44 @@ static partial class TVScreen {
     if(Control.ModifierKeys!=Keys.None || Control.MouseButtons!=MouseButtons.None)return false;
     Input[] events;
     if(line=="up"||line=="down"){
-      events=new[]{new Input{mouse=new MouseData{flags=0x800,data=line=="up"?120:-120}}};
+      events=new[]{new Input{data=new Payload{mouse=new MouseData{flags=0x800,data=line=="up"?120:-120}}}};
     }else{
       if(line!="left"&&line!="right"&&line!="double")return false;
       uint down=line=="right"?8u:2u;
       events=new Input[line=="double"?4:2];
-      for(int i=0;i<events.Length;i++)events[i].mouse.flags=down<<(i%2);
+      for(int i=0;i<events.Length;i++)events[i].data.mouse.flags=down<<(i%2);
     }
     return SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length;
+  }
+  static readonly string[] KeyNames={"Left","Right","Up","Down","Escape","Tab","Space","Backspace","Enter"};
+  static readonly ushort[] KeyCodes={37,39,38,40,27,9,32,8,13};
+  static Input[] KeyEvents(string line){
+    bool text=line.StartsWith("text ",StringComparison.Ordinal);
+    int index=text?-1:Array.IndexOf(KeyNames,line.Substring(4));
+    if(!text && index<0)return null;
+    string value=text?new System.Text.UTF8Encoding(false,true).GetString(Convert.FromBase64String(line.Substring(5))):" ";
+    if(value.Length<1 || value.Length>512 || value.Any(c=>char.IsControl(c)||c==0x2028||c==0x2029))return null;
+    var events=new Input[value.Length*2];
+    for(int i=0;i<events.Length;i++){
+      events[i].type=1;
+      events[i].data.key=new KeyData{
+        vk=text?(ushort)0:KeyCodes[index],scan=text?value[i/2]:(ushort)0,
+        flags=(text?4u:index<4?1u:0u)|(i%2==1?2u:0u)
+      };
+    }
+    return events;
+  }
+  // Query accessibility on the reader thread, away from the overlay's UI thread.
+  static IntPtr KeyboardTarget(bool text){
+    try{
+      var window=GetForegroundWindow();
+      if(window==IntPtr.Zero || !Unlocked())return IntPtr.Zero;
+      var focused=AutomationElement.FocusedElement;
+      if(focused==null || focused.Current.IsPassword || !focused.Current.IsEnabled)return IntPtr.Zero;
+      var kind=focused.Current.ControlType;
+      if(text && kind!=ControlType.Edit && kind!=ControlType.Document && kind!=ControlType.ComboBox)return IntPtr.Zero;
+      return window;
+    }catch{return IntPtr.Zero;}
   }
   static int PointerSession(){
     if(!Unlocked()){Console.WriteLine("locked");return 2;}
@@ -65,7 +107,7 @@ static partial class TVScreen {
     using(var bar=new Notice())
     using(var ring=new Ring())
     using(var timer=new Timer()){
-      bar.Text="TV PC • Chuột từ xa";
+      bar.Text="TV PC • Chuột & bàn phím";
       bar.FormBorderStyle=FormBorderStyle.None;
       bar.StartPosition=FormStartPosition.Manual;
       var area=Screen.PrimaryScreen.WorkingArea;
@@ -75,7 +117,7 @@ static partial class TVScreen {
       bar.ForeColor=Color.White;
       var stop=new Button{Text="Dừng",Bounds=new Rectangle(218,4,80,34),ForeColor=Color.Black,BackColor=Color.White};
       stop.Click+=(o,e)=>bar.Close();
-      bar.Controls.Add(new Label{Text="TV PC • Chuột từ xa   (Esc)",TextAlign=ContentAlignment.MiddleCenter,Bounds=new Rectangle(0,0,218,42)});
+      bar.Controls.Add(new Label{Text="TV PC • Chuột & bàn phím (Esc)",TextAlign=ContentAlignment.MiddleCenter,Bounds=new Rectangle(0,0,218,42)});
       bar.Controls.Add(stop);
       ring.FormBorderStyle=FormBorderStyle.None;
       ring.StartPosition=FormStartPosition.Manual;
@@ -99,6 +141,8 @@ static partial class TVScreen {
             while(true){
               var line=Console.ReadLine();
               if(line==null||line=="stop")break;
+              bool keyboard=line.StartsWith("key ")||line.StartsWith("text ");
+              var target=keyboard?KeyboardTarget(line.StartsWith("text ")):IntPtr.Zero;
               string failure="failed";
               bool ok=(bool)bar.Invoke(new Func<bool>(()=>{
                 if(!bar.Visible||idle.ElapsedMilliseconds>60000)return false;
@@ -106,11 +150,18 @@ static partial class TVScreen {
                 if(!line.StartsWith("move ") && line!="next" && (Control.ModifierKeys!=Keys.None || Control.MouseButtons!=MouseButtons.None)){
                   failure="held";return false;
                 }
-                if(!ApplyMouse(line))return false;
+                if(keyboard){
+                  var keys=KeyEvents(line);
+                  if(keys==null)return false;
+                  if(target==IntPtr.Zero || GetForegroundWindow()!=target){failure="focus";return false;}
+                  foreach(int key in new[]{16,17,18,91,92,27})
+                    if(GetAsyncKeyState(key)<0){failure="held";return false;}
+                  if(SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))!=keys.Length)return false;
+                }else if(!ApplyMouse(line))return false;
                 track();idle.Restart();return true;
               }));
               Console.WriteLine(ok?"ok":failure);
-              if(!ok)break;
+              if(!ok && failure!="focus")break;
             }
           }catch{}
           try{bar.BeginInvoke(new Action(bar.Close));}catch{}

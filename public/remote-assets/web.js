@@ -112,6 +112,24 @@ window.webView=(()=>{
   const pointerNote=text=>$('mouseNote').textContent=text;
   let mouse,gesture,starting=false;
   let mouseEpoch=0;
+  const keyboard=$('keyboardToggle'),draft=$('pcText'),keyNote=$('keyboardNote');
+  function showKeyboard(open){
+    keyboard.setAttribute('aria-expanded',String(open));
+    keyboard.textContent=open?'Thu gọn':'Bàn phím';
+    $('keyboardForm').hidden=!open;
+    if(open)draft.focus();
+    else draft.blur();
+  }
+  keyboard.onclick=()=>showKeyboard($('keyboardForm').hidden);
+  document.querySelectorAll('[data-pckey]').forEach(b=>b.onclick=()=>pushMouse('key',0,0,{key:b.dataset.pckey}));
+  $('keyboardForm').onsubmit=e=>{
+    e.preventDefault();
+    if(!mouse||!draft.value||draft.readOnly||document.hidden)return;
+    if(mouse.pending){keyNote.textContent='PC đang bận. Hãy bấm Gửi lại.';return;}
+    draft.readOnly=true;
+    keyNote.textContent='Đang gửi…';
+    pushMouse('text',0,0,{text:draft.value});
+  };
   function endMouse(message=''){
     mouseEpoch++;
     starting=toggle.disabled=false;
@@ -123,7 +141,10 @@ window.webView=(()=>{
       old.send('agent/pointer',{op:'stop',id:old.id}).catch(()=>{});
     }
     toggle.setAttribute('aria-pressed','false');
-    toggle.textContent='Bật chuột';
+    toggle.textContent='Bật';
+    showKeyboard(false);
+    draft.readOnly=false;
+    draft.value=keyNote.textContent='';
     $('mouseTools').hidden=true;
     pointerNote(message);
   }
@@ -133,12 +154,12 @@ window.webView=(()=>{
   }
   toggle.onclick=async()=>{
     if(mouse)return endMouse();
-    if(!client||starting||!confirm('Điều khiển chuột trên toàn bộ PC? Nhấn Esc trên PC hoặc Dừng chuột trên iPhone để kết thúc.'))return;
+    if(!client||starting||!confirm('Điều khiển chuột và bàn phím trên toàn bộ PC? Nhấn Esc trên PC hoặc Dừng trên iPhone để kết thúc.'))return;
     const send=client,token=mouseEpoch;
     starting=toggle.disabled=true;
     pointerNote('Đang bật chuột…');
     try{
-      const {id}=await send('agent/pointer',{op:'start',confirm:true});
+      const {id}=await send('agent/pointer',{op:'start',confirm:true,keyboard:true});
       if(token!==mouseEpoch||document.hidden){
         await send('agent/pointer',{op:'stop',id});return;
       }
@@ -150,13 +171,13 @@ window.webView=(()=>{
       },3000);
       resetIdle(mouse);
       toggle.setAttribute('aria-pressed','true');
-      toggle.textContent='Dừng chuột';
+      toggle.textContent='Dừng';
       $('mouseTools').hidden=false;
       pointerNote('Đang điều khiển Windows · Esc để dừng');
     }catch(e){if(token===mouseEpoch)pointerNote(e.message);}
     finally{if(token===mouseEpoch)starting=toggle.disabled=false;}
   };
-  async function pushMouse(op,x=0,y=0){
+  async function pushMouse(op,x=0,y=0,extra={}){
     const m=mouse;
     if(!m||document.hidden)return;
     const last=m.queue.at(-1);
@@ -164,16 +185,25 @@ window.webView=(()=>{
     if(op==='move'&&last?.op==='move'){
       last.x=bound(last.x+x);last.y=bound(last.y+y);
     }else if(m.queue.length<6){
-      m.queue.push(op==='move'?{op,x:bound(x),y:bound(y),at:performance.now()}:{op,at:performance.now()});
-    }
+      m.queue.push(op==='move'?{op,x:bound(x),y:bound(y),at:performance.now()}:{op,...extra,at:performance.now()});
+    }else if(op==='key')keyNote.textContent='PC đang bận. Hãy bấm lại.';
     if(m.pending)return;
     m.pending=true;
     try{
       while(mouse===m&&m.queue.length){
         const {at,...event}=m.queue.shift();
-        if(performance.now()-at>500)continue;
+        if(performance.now()-at>500){
+          if(event.op==='key')keyNote.textContent='Phím đã bỏ qua vì kết nối chậm.';
+          continue;
+        }
         resetIdle(m);
-        await m.send('agent/pointer',{id:m.id,...event});
+        const result=await m.send('agent/pointer',{id:m.id,...event});
+        if(mouse!==m)return;
+        if(event.op==='text'){
+          draft.readOnly=false;
+          if(!result.notice)draft.value='';
+          keyNote.textContent=result.notice||'Đã gửi tới Windows.';
+        }else if(event.op==='key')keyNote.textContent=result.notice||'';
       }
     }catch(e){if(mouse===m)endMouse(e.message);}
     finally{m.pending=false;}

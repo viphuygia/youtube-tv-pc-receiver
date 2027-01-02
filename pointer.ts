@@ -28,7 +28,8 @@ export function windowsPointer():PointerDriver{
   child.stdin.on('error',stop);
   lines.on('line',line=>{
     reason=reasons[line]||'';
-    reply?.(line==='ok'||line==='ready');
+    if(line==='focus')reason='Chọn ô nhập văn bản thông thường trên PC rồi thử lại.';
+    reply?.(line==='ok'||line==='ready'||line==='focus');
   });
   function send(command:string):Promise<boolean>{
     if(done||reply)return Promise.resolve(false);
@@ -42,7 +43,7 @@ export function windowsPointer():PointerDriver{
 }
 
 export function pointerControl(open:()=>PointerDriver){
-  type Session={id:string;owner:string;driver:PointerDriver;valid:()=>boolean;last:number;busy:boolean};
+  type Session={id:string;owner:string;driver:PointerDriver;valid:()=>boolean;last:number;busy:boolean;keyboard:boolean};
   let ended:{owner:string;id:string;reason:string}|undefined;
   let current:Session|undefined;
   let watch:ReturnType<typeof setInterval>|undefined;
@@ -64,10 +65,10 @@ export function pointerControl(open:()=>PointerDriver){
     const error=(error:string)=>({error});
     if(!valid())return error('Mở khóa remote bằng PIN trước.');
     let command:string;
-    if(op==='start' && body.confirm===true && Object.keys(body).length===2){
+    if(op==='start' && body.confirm===true && Object.keys(body).length===(body.keyboard===true?3:2)){
       if(current && current.owner!==owner)return error('Thiết bị khác đang điều khiển chuột. Hãy chờ phiên đó kết thúc.');
       stop(owner);
-      current={owner,id:randomUUID(),valid,driver:open(),last:Date.now(),busy:false};
+      current={owner,id:randomUUID(),valid,driver:open(),last:Date.now(),busy:false,keyboard:body.keyboard===true};
       watch=setInterval(check,300);
       watch.unref();
       command='start';
@@ -81,7 +82,13 @@ export function pointerControl(open:()=>PointerDriver){
         command='move '+x+' '+y;
       else if(typeof op==='string' && ['left','right','double','up','down','next'].includes(op) && Object.keys(body).length===2)
         command=op;
-      else return error('Thao tác chuột không hợp lệ.');
+      else if(current.keyboard && op==='key' && Object.keys(body).length===3 && typeof body.key==='string' &&
+        ['Left','Right','Up','Down','Escape','Tab','Space','Backspace','Enter'].includes(body.key))
+        command='key '+body.key;
+      else if(current.keyboard && op==='text' && Object.keys(body).length===3 && typeof body.text==='string' &&
+        body.text.length>0 && body.text.length<=512 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(body.text))
+        command='text '+Buffer.from(body.text.normalize('NFC'),'utf8').toString('base64');
+      else return error('Thao tác không hợp lệ. Chỉ gửi một dòng tối đa 512 ký tự.');
     }
     const session=current;
     if(session.busy)return error('Chuột đang bận.');
@@ -92,6 +99,7 @@ export function pointerControl(open:()=>PointerDriver){
       if(current===session)stop();
       return error(session.driver.reason||'Chuột đã dừng. Kiểm tra Windows đang mở khóa và thử lại.');
     }
+    if(session.driver.reason)return {notice:session.driver.reason};
     session.last=Date.now();
     return {ok:true,id:session.id};
   }
